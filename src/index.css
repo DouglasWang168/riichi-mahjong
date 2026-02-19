@@ -1,0 +1,723 @@
+/* ============================================================
+   日本麻将 - 完整样式
+   ============================================================ */
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --board-bg: #1a6b32;
+  --tile-bg: #fffef0;
+  --tile-border: #c8b87a;
+  --tile-shadow: #9a8a50;
+  --tile-back-bg: linear-gradient(135deg, #1a5c2a 25%, #2d8042 50%, #1a5c2a 75%);
+  --tile-w: 46px;
+  --tile-h: 64px;
+  --tile-sm-w: 30px;
+  --tile-sm-h: 42px;
+}
+
+body {
+  font-family: 'Microsoft YaHei', '微软雅黑', 'PingFang SC', sans-serif;
+  background: #0f3d1a;
+  color: #1a1a1a;
+  min-height: 100vh;
+  font-size: 14px;
+}
+
+/* ─── 应用布局 ─── */
+.app { min-height: 100vh; display: flex; flex-direction: column; }
+
+.app-header {
+  background: #0a2d12;
+  color: #f0e060;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 16px;
+  border-bottom: 2px solid #145228;
+  flex-shrink: 0;
+}
+
+.app-title { font-size: 20px; font-weight: bold; letter-spacing: 2px; }
+.app-main { flex: 1; overflow: hidden; }
+
+/* ─── 菜单 ─── */
+.app-menu {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  background: radial-gradient(ellipse at center, #1a6b32 0%, #0a2d12 100%);
+}
+
+.menu-container {
+  background: rgba(0,0,0,0.8);
+  border: 2px solid #d4901a;
+  border-radius: 12px;
+  padding: 40px;
+  max-width: 480px;
+  width: 90%;
+  text-align: center;
+  color: #f0e8d0;
+}
+
+.menu-title { font-size: 32px; color: #f0e060; margin-bottom: 8px; }
+.menu-subtitle { color: #aaa; margin-bottom: 24px; font-size: 14px; }
+
+.menu-features {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 20px;
+  text-align: left;
+}
+
+.feature-item {
+  background: rgba(255,255,255,0.05);
+  border: 1px solid rgba(212,144,26,0.3);
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.menu-rules {
+  background: rgba(255,255,255,0.05);
+  border-radius: 8px;
+  padding: 16px;
+  text-align: left;
+  margin-bottom: 24px;
+}
+
+.menu-rules h3 { color: #d4901a; margin-bottom: 8px; }
+.menu-rules li { margin-left: 16px; margin-bottom: 4px; font-size: 13px; color: #ccc; }
+
+/* ─── 难度选择 ─── */
+.menu-difficulty {
+  margin-bottom: 20px;
+}
+
+.diff-title {
+  color: #d4901a;
+  margin-bottom: 10px;
+  font-size: 15px;
+}
+
+.diff-options {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+}
+
+.diff-btn {
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 8px;
+  background: rgba(255,255,255,0.07);
+  border: 2px solid rgba(255,255,255,0.15);
+  color: #e8d8a0;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.diff-btn:hover {
+  background: rgba(255,255,255,0.12);
+  border-color: rgba(212,144,26,0.5);
+  transform: translateY(-2px);
+}
+
+.diff-btn-active {
+  background: rgba(212,144,26,0.2) !important;
+  border-color: #d4901a !important;
+  box-shadow: 0 0 0 1px #d4901a;
+}
+
+.diff-label {
+  font-size: 18px;
+  font-weight: bold;
+  color: #f0c040;
+}
+
+.diff-desc {
+  font-size: 11px;
+  color: #aaa;
+  font-weight: normal;
+}
+
+/* ─── 按钮 ─── */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 16px;
+  border: none;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: bold;
+  cursor: pointer;
+  transition: all 0.15s;
+  font-family: inherit;
+}
+
+.btn:hover { filter: brightness(1.15); transform: translateY(-1px); }
+.btn:active { transform: translateY(0); }
+
+.btn-start {
+  background: linear-gradient(135deg, #d4901a, #f0c040);
+  color: #1a1a00;
+  font-size: 20px;
+  padding: 14px 48px;
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(212,144,26,0.4);
+}
+
+.btn-menu { background: rgba(255,255,255,0.15); color: #f0e060; border: 1px solid rgba(255,255,255,0.3); }
+.btn-discard { background: #2c6e34; color: white; }
+.btn-tsumo { background: #cc2222; color: white; font-size: 16px; padding: 10px 20px; }
+.btn-ron { background: #cc2222; color: white; font-size: 16px; padding: 10px 20px; animation: pulse-ron 0.8s infinite; }
+.btn-pon { background: #2244aa; color: white; }
+.btn-chi { background: #1a8822; color: white; }
+.btn-chi-combo { background: #1a7722; color: white; font-size: 12px; padding: 6px 10px; }
+.btn-kan { background: #7a4400; color: white; }
+.btn-riichi { background: #8822aa; color: white; }
+.btn-skip { background: #555; color: white; }
+.btn-cancel { background: #444; color: white; }
+.btn-next { background: #2c6e34; color: white; padding: 10px 24px; font-size: 15px; }
+.btn-restart { background: #555; color: white; padding: 10px 24px; font-size: 15px; }
+.btn-active { box-shadow: 0 0 0 3px rgba(255,255,255,0.5); }
+
+@keyframes pulse-ron {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(204,34,34,0.7); }
+  50% { box-shadow: 0 0 0 8px rgba(204,34,34,0); }
+}
+
+/* ─── 麻将牌 ─── */
+.tile {
+  width: var(--tile-w);
+  height: var(--tile-h);
+  background: var(--tile-bg);
+  border: 2px solid var(--tile-border);
+  border-radius: 4px;
+  box-shadow: 2px 2px 0 var(--tile-shadow), 1px 1px 4px rgba(0,0,0,0.3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.tile-small {
+  width: var(--tile-sm-w);
+  height: var(--tile-sm-h);
+  border-width: 1px;
+  box-shadow: 1px 1px 0 var(--tile-shadow);
+}
+
+.tile-clickable { cursor: pointer; }
+.tile-clickable:hover { transform: translateY(-4px); }
+
+.tile-selected {
+  transform: translateY(-8px) !important;
+  box-shadow: 2px 10px 0 var(--tile-shadow), 0 0 0 2px #f0c040 !important;
+  z-index: 10;
+}
+
+.tile-wrapper { display: inline-block; position: relative; }
+
+/* ─── 打牌推荐高亮 ─── */
+.tile-hint {
+  border-color: #22cc55 !important;
+  box-shadow: 2px 2px 0 var(--tile-shadow), 0 0 0 2px rgba(34,204,85,0.6) !important;
+}
+
+/* 推荐徽章 */
+.tile-hint-badge {
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #22cc55;
+  color: #fff;
+  font-size: 9px;
+  font-weight: bold;
+  padding: 1px 4px;
+  border-radius: 3px;
+  white-space: nowrap;
+  z-index: 20;
+  pointer-events: none;
+  line-height: 1.4;
+}
+
+/* 推荐提示栏（手牌上方） */
+.discard-hint-bar {
+  font-size: 12px;
+  color: #b0e8b0;
+  background: rgba(0, 80, 20, 0.55);
+  border: 1px solid rgba(34,204,85,0.3);
+  border-radius: 5px;
+  padding: 4px 12px;
+  text-align: center;
+  max-width: 500px;
+}
+
+.hint-tile-name {
+  font-weight: bold;
+  color: #50ee80;
+  font-size: 13px;
+  margin: 0 2px;
+}
+
+.hint-tenpai { color: #90ee90; }
+.hint-tenpai b { color: #50ee80; }
+.hint-normal { color: #a0d0a0; }
+.hint-normal b { color: #50ee80; }
+
+.tile-highlighted {
+  border-color: #e8c000;
+  box-shadow: 2px 2px 0 var(--tile-shadow), 0 0 6px rgba(232,192,0,0.6);
+}
+
+.tile-drawn { border-color: #90c060; }
+.tile-aka { border-color: #cc2200 !important; }
+.tile-riichi-marker { transform: rotate(90deg); }
+.tile-rotated { transform: rotate(90deg); }
+
+/* 最后打出的牌：金色光晕高亮 */
+.tile-last-discard {
+  box-shadow: 0 0 0 2px #f0c040, 0 0 10px 2px rgba(240,192,64,0.7) !important;
+  z-index: 5;
+  animation: pulse-last 1s ease-in-out infinite;
+}
+@keyframes pulse-last {
+  0%, 100% { box-shadow: 0 0 0 2px #f0c040, 0 0 8px 2px rgba(240,192,64,0.6) !important; }
+  50%       { box-shadow: 0 0 0 3px #f0e060, 0 0 16px 4px rgba(240,220,64,0.9) !important; }
+}
+
+/* Tile back */
+.tile-back { background: var(--tile-back-bg); border-color: #1a5c2a; }
+.tile-back-inner {
+  width: 70%; height: 80%;
+  border: 1px solid rgba(255,255,255,0.2);
+  border-radius: 2px;
+}
+
+/* Tile content */
+.tile-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  gap: 1px;
+}
+
+.tile-num { font-size: 22px; font-weight: bold; }
+.tile-suit { font-size: 12px; font-weight: bold; }
+.tile-honor { font-size: 24px; font-weight: bold; }
+.tile-small .tile-num { font-size: 14px; }
+.tile-small .tile-suit { font-size: 9px; }
+.tile-small .tile-honor { font-size: 16px; }
+
+/* ─── 棋盘 ─── */
+.game-board {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 48px);
+  background: var(--board-bg);
+  overflow: hidden;
+}
+
+.board-top {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px;
+  background: rgba(0,0,0,0.15);
+  min-height: 110px;
+}
+
+.board-middle {
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.board-left, .board-right {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  background: rgba(0,0,0,0.1);
+  min-width: 68px;
+  max-width: 92px;
+  gap: 4px;
+}
+
+/* 左右侧 CPU 名称（移入中央河区顶部）*/
+.side-cpu-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  background: rgba(0,0,0,0.35);
+  border-radius: 4px;
+  padding: 2px 6px;
+  color: #e8d8a0;
+  font-size: 11px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.side-cpu-name {
+  font-weight: bold;
+  font-size: 11px;
+  max-width: 90px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.board-center {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  gap: 3px;
+  min-width: 0;
+}
+
+/* 上下行：河 + 副露横排 */
+.center-row-top,
+.center-row-bottom {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* 中间一行：左区 | 信息 | 右区 */
+.river-row-middle {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+/* 左右区：河 + 副露纵排 */
+.center-col-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.river-info-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 桌面副露区（小号，紧凑排列） */
+.zone-melds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  align-items: center;
+}
+
+.zone-melds .meld { background: rgba(0,0,0,0.18); }
+
+.board-bottom {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 8px;
+  background: rgba(0,0,0,0.2);
+  gap: 4px;
+  min-height: 180px;
+}
+
+/* ─── CPU 信息 ─── */
+.cpu-info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #e8d8a0;
+  font-size: 12px;
+  padding: 2px 6px;
+  background: rgba(0,0,0,0.3);
+  border-radius: 4px;
+}
+
+.cpu-wind { font-weight: bold; color: #f0c040; }
+.cpu-score { color: #aae88a; }
+
+.cpu-hand { display: flex; flex-wrap: wrap; gap: 1px; justify-content: center; }
+.cpu-hand-left, .cpu-hand-right { flex-direction: column; align-items: center; }
+
+/* ─── 手牌区 ─── */
+.player-hand-area {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.player-hand-tiles { display: flex; gap: 2px; align-items: flex-end; flex-wrap: wrap; }
+
+.drawn-tile-separator {
+  margin-left: 8px;
+  padding-left: 6px;
+  border-left: 2px solid rgba(144,192,96,0.5);
+}
+
+/* ─── 河牌区（CSS Grid，6列/3列固定，自动换行） ─── */
+.discard-area {
+  display: grid;
+  gap: 2px;
+  padding: 4px;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 5px;
+  min-height: calc(var(--tile-sm-h) + 8px);
+  min-width: calc(var(--tile-sm-w) + 8px);
+  align-content: start;
+}
+
+/* 玩家河和对面河：横向 6 列 */
+.discard-bottom,
+.discard-top {
+  grid-template-columns: repeat(6, var(--tile-sm-w));
+}
+
+/* 左右两家河：3 列（竖向排列） */
+.discard-left,
+.discard-right {
+  grid-template-columns: repeat(3, var(--tile-sm-w));
+}
+
+/* ─── 副露 ─── */
+.melds-area { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; }
+
+.meld {
+  display: flex;
+  gap: 1px;
+  align-items: flex-end;
+  background: rgba(0,0,0,0.15);
+  border-radius: 3px;
+  padding: 2px;
+}
+
+/* ─── 信息面板 ─── */
+.info-panel {
+  background: rgba(0,0,0,0.5);
+  border: 1px solid rgba(212,144,26,0.4);
+  border-radius: 8px;
+  padding: 10px 14px;
+  color: #e8d8a0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 200px;
+}
+
+.round-info { text-align: center; }
+.round-label { font-size: 18px; font-weight: bold; color: #f0c040; }
+.honba-info { font-size: 12px; color: #aaa; }
+.wall-count { font-size: 12px; color: #90c080; }
+.dora-label { font-size: 11px; color: #aaa; margin-bottom: 4px; }
+.dora-tiles { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.dora-pair { display: flex; align-items: center; gap: 2px; }
+.dora-arrow { color: #d4901a; font-size: 11px; }
+
+.score-table { font-size: 12px; }
+.score-row {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding: 2px 0;
+  border-bottom: 1px solid rgba(255,255,255,0.05);
+}
+.score-row.dealer { color: #f0c040; }
+.score-wind { width: 14px; font-weight: bold; color: #f0c040; }
+.score-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.score-value { color: #90c080; font-weight: bold; min-width: 50px; text-align: right; }
+
+.turn-indicator { font-size: 12px; color: #a0d0a0; }
+.last-discard { font-size: 12px; color: #ccc; }
+
+/* ─── 操作面板 ─── */
+.action-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+}
+
+.action-group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; }
+
+.hint { color: #c0d0a0; font-size: 12px; padding: 4px 10px; background: rgba(0,0,0,0.3); border-radius: 4px; }
+.riichi-hint { color: #d080ff; }
+.chi-options { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+
+/* ─── 玩家状态 ─── */
+.player-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #e8d8a0;
+  padding: 2px 8px;
+}
+
+.player-wind-badge {
+  background: #8a6a00;
+  color: #f0c040;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: bold;
+}
+
+.player-own-name { font-weight: bold; }
+.player-own-score { color: #90c080; }
+.badge-riichi { background: #8822aa; color: white; padding: 1px 6px; border-radius: 3px; font-size: 11px; }
+.badge-turn { color: #90ee90; }
+
+.tenpai-hint, .shanten-hint {
+  font-size: 11px;
+  color: #f0c040;
+  background: rgba(0,0,0,0.4);
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+.tenpai-hint { color: #90ee90; }
+
+/* ─── 游戏日志 ─── */
+.game-log {
+  max-width: 600px;
+  width: 100%;
+  background: rgba(0,0,0,0.3);
+  border-radius: 4px;
+  padding: 3px 8px;
+}
+.log-entry { font-size: 11px; color: #c0c0a0; line-height: 1.5; }
+
+/* ─── 弹窗 ─── */
+.dialog-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.75);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+}
+
+.dialog {
+  background: #1a1a0e;
+  border: 2px solid #d4901a;
+  border-radius: 12px;
+  padding: 24px 32px;
+  max-width: 480px;
+  width: 90%;
+  color: #e8d8a0;
+  box-shadow: 0 8px 40px rgba(0,0,0,0.8);
+  max-height: 80vh;
+  overflow-y: auto;
+}
+
+.dialog-title {
+  font-size: 24px;
+  font-weight: bold;
+  color: #f0c040;
+  text-align: center;
+  margin-bottom: 16px;
+}
+
+.win-tile-display { display: flex; justify-content: center; margin: 12px 0; }
+.loser-info { text-align: center; color: #ee8888; font-size: 13px; margin-bottom: 8px; }
+.tenpai-info { text-align: center; color: #90ee90; margin-bottom: 8px; }
+
+.yaku-list {
+  border: 1px solid rgba(212,144,26,0.3);
+  border-radius: 6px;
+  margin: 12px 0;
+  overflow: hidden;
+}
+
+.yaku-item {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 12px;
+  border-bottom: 1px solid rgba(255,255,255,0.05);
+  font-size: 14px;
+}
+.yaku-item:last-child { border-bottom: none; }
+.yaku-name { color: #e0d8c0; }
+.yaku-han { color: #f0c040; font-weight: bold; }
+
+.score-summary { text-align: center; margin: 12px 0; }
+.score-label { font-size: 20px; font-weight: bold; color: #f0c040; }
+
+.dora-reveal { display: flex; align-items: center; gap: 6px; font-size: 12px; margin: 4px 0; flex-wrap: wrap; }
+
+.payments { margin: 12px 0; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; overflow: hidden; }
+.payment-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  font-size: 13px;
+  border-bottom: 1px solid rgba(255,255,255,0.05);
+}
+.payment-row:last-child { border-bottom: none; }
+.payment-gain { color: #90ee90; }
+.payment-loss { color: #ee9090; }
+
+.dialog-actions { display: flex; gap: 12px; justify-content: center; margin-top: 16px; }
+
+.game-winner { text-align: center; font-size: 18px; color: #f0c040; margin-bottom: 16px; }
+.final-scores { margin: 12px 0; }
+.final-score-row {
+  display: flex;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid rgba(255,255,255,0.05);
+  align-items: center;
+}
+.rank-1 { background: rgba(240,192,64,0.1); color: #f0c040; }
+.rank { font-weight: bold; min-width: 36px; }
+
+/* ─── 滚动条 ─── */
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: rgba(0,0,0,0.2); }
+::-webkit-scrollbar-thumb { background: rgba(212,144,26,0.4); border-radius: 3px; }
+
+/* ─── 响应式 ─── */
+@media (max-width: 900px) {
+  :root { --tile-w: 36px; --tile-h: 52px; --tile-sm-w: 24px; --tile-sm-h: 34px; }
+  .tile-num { font-size: 16px; }
+  .tile-suit { font-size: 9px; }
+  .tile-honor { font-size: 18px; }
+  .tile-small .tile-num { font-size: 11px; }
+  .tile-small .tile-honor { font-size: 13px; }
+  .board-left, .board-right { min-width: 52px; max-width: 70px; }
+  .info-panel { min-width: 140px; }
+}
+
+@media (max-width: 600px) {
+  :root { --tile-w: 30px; --tile-h: 44px; --tile-sm-w: 20px; --tile-sm-h: 28px; }
+  .tile-num { font-size: 13px; }
+  .tile-suit { font-size: 8px; }
+  .tile-honor { font-size: 15px; }
+  .tile-small .tile-num { font-size: 10px; }
+  .tile-small .tile-honor { font-size: 11px; }
+  .board-left, .board-right { min-width: 44px; max-width: 56px; }
+  .info-panel { min-width: 120px; }
+}
