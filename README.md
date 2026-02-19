@@ -41,7 +41,7 @@
 
 ```bash
 # 1. 克隆项目
-git clone <仓库地址>
+git clone https://github.com/DouglasWang168/riichi-mahjong
 cd riichi-mahjong
 
 # 2. 安装依赖
@@ -146,7 +146,7 @@ src/
 
 ```bash
 # 1. リポジトリをクローン
-git clone <リポジトリURL>
+git clone https://github.com/DouglasWang168/riichi-mahjong
 cd riichi-mahjong
 
 # 2. 依存パッケージをインストール
@@ -211,7 +211,7 @@ npm run preview
 
 ```bash
 # 1. Clone the repository
-git clone <repository-url>
+git clone https://github.com/DouglasWang168/riichi-mahjong
 cd riichi-mahjong
 
 # 2. Install dependencies
