@@ -43,8 +43,8 @@ function merge(a: Frontier, b: Frontier): Frontier {
   for (let i = 0; i < 10; i++) {
     if (a.blocks[i] < 0) continue;
     for (let j = 0; i + j < 10; j++) {
-      if ((i & j & 1) || b.blocks[j] < 0) continue;
-      blocks[i+j] = Math.max(blocks[i+j], a.blocks[i] + b.blocks[j]);
+      if (i & j & 1 || b.blocks[j] < 0) continue;
+      blocks[i + j] = Math.max(blocks[i + j], a.blocks[i] + b.blocks[j]);
     }
   }
   const result = frontier(blocks);
@@ -52,8 +52,8 @@ function merge(a: Frontier, b: Frontier): Frontier {
   return result;
 }
 
-const empty = frontier([0,-1,-1,-1,-1,-1,-1,-1,-1,-1]);
-const tables = [new Map([[0,empty]]), new Map([[0,empty]])];
+const empty = frontier([0, -1, -1, -1, -1, -1, -1, -1, -1, -1]);
+const tables = [new Map([[0, empty]]), new Map([[0, empty]])];
 
 // Base five encodes 0..4 copies per rank. Honors have no sequences.
 function lookup(key: number, honors: boolean): Frontier {
@@ -68,8 +68,8 @@ function lookup(key: number, honors: boolean): Frontier {
   function extend(remove: number, add: number, incomplete: number) {
     const sub = lookup(key - unit * remove, honors).blocks;
     for (let i = 0; i + add < 10; i++) {
-      if (sub[i] < 0 || (add === 1 && (i & 1))) continue;
-      blocks[i+add] = Math.max(blocks[i+add], sub[i] + incomplete);
+      if (sub[i] < 0 || (add === 1 && i & 1)) continue;
+      blocks[i + add] = Math.max(blocks[i + add], sub[i] + incomplete);
     }
   }
   if (copies >= 3) extend(3, 2, 0);
@@ -92,8 +92,8 @@ function lookup(key: number, honors: boolean): Frontier {
 /** Mutable only within one decision. Reuses three unchanged suits per draw. */
 export class Shape {
   counts = new Int8Array(34);
-  private keys = [0,0,0,0];
-  private parts = [empty,empty,empty,empty];
+  private keys = [0, 0, 0, 0];
+  private parts = [empty, empty, empty, empty];
   private distinct = 0;
   private pairs = 0;
   private terminals = 0;
@@ -123,20 +123,29 @@ export class Shape {
 
   value(): number {
     const p = this.parts;
-    const normal = merge(merge(p[0],p[1]),merge(p[2],p[3])).shanten[4-this.groups];
+    const normal = merge(merge(p[0], p[1]), merge(p[2], p[3])).shanten[4 - this.groups];
     if (this.groups) return normal;
-    return Math.min(normal, 6 - this.pairs + Math.max(0, 7 - this.distinct),
-      13 - this.terminals - Number(this.terminalPairs > 0));
+    return Math.min(
+      normal,
+      6 - this.pairs + Math.max(0, 7 - this.distinct),
+      13 - this.terminals - Number(this.terminalPairs > 0),
+    );
   }
 
   afterDraw(i: number): number {
     const s = suits[i];
     const p = this.parts;
-    const part = lookup(this.keys[s]+units[i], s === 3);
-    const normal = merge(merge(part, p[s^1]), merge(p[s^2],p[s^3])).shanten[4-this.groups];
+    const part = lookup(this.keys[s] + units[i], s === 3);
+    const normal = merge(merge(part, p[s ^ 1]), merge(p[s ^ 2], p[s ^ 3])).shanten[4 - this.groups];
     if (this.groups) return normal;
     const n = this.counts[i];
-    return Math.min(normal, 6 - this.pairs - Number(n === 1) + Math.max(0,7-this.distinct-Number(n===0)),
-      13 - this.terminals - Number(orphan[i] && n===0) - Number(this.terminalPairs > 0 || (orphan[i] && n===1)));
+    return Math.min(
+      normal,
+      6 - this.pairs - Number(n === 1) + Math.max(0, 7 - this.distinct - Number(n === 0)),
+      13 -
+        this.terminals -
+        Number(orphan[i] && n === 0) -
+        Number(this.terminalPairs > 0 || (orphan[i] && n === 1)),
+    );
   }
 }

@@ -32,24 +32,37 @@ export function publicView(state: GameState, seat: number, actions: ActionOption
   const seen = new Uint8Array(54);
   const foes: Opponent[] = [];
   for (const p of state.players) {
-    const river = p.discards.map(t => t.code);
+    const river = p.discards.map((t) => t.code);
     for (const code of river) seen[code]++;
     for (const m of p.melds) {
       // The called tile is already in the original player's river.
       for (const t of m.tiles) if (t.id !== m.calledTile?.id) seen[t.code]++;
     }
-    if (p.id !== seat) foes.push({
-      id: p.id, score: p.score, wind: p.wind, riichi: p.isRiichi, river,
-      open: p.melds.filter(m => m.type !== 'ankan').length,
-    });
+    if (p.id !== seat)
+      foes.push({
+        id: p.id,
+        score: p.score,
+        wind: p.wind,
+        riichi: p.isRiichi,
+        river,
+        open: p.melds.filter((m) => m.type !== 'ankan').length,
+      });
   }
   for (const t of self.hand) seen[t.code]++;
   if (draw) seen[draw.code]++;
   for (const t of state.doraIndicators) seen[t.code]++;
   return {
-    self, draw, foes, actions, seen, level: self.difficulty ?? 'easy',
-    remaining: state.wall.length, round: state.roundWind, number: state.roundNumber,
-    honba: state.honba, sticks: state.riichiSticks,
-    dora: state.doraIndicators.map(t => getDoraFromIndicator(t.code)),
+    self,
+    draw,
+    foes,
+    actions,
+    seen,
+    level: self.difficulty ?? 'easy',
+    remaining: state.wall.length,
+    round: state.roundWind,
+    number: state.roundNumber,
+    honba: state.honba,
+    sticks: state.riichiSticks,
+    dora: state.doraIndicators.map((t) => getDoraFromIndicator(t.code)),
   };
 }

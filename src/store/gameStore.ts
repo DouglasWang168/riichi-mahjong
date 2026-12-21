@@ -167,12 +167,9 @@ export const useGameStore = create<GameStore>((set, get) => {
     },
 
     restartGame() {
-      const { cpuTimers } = get();
+      const { cpuTimers, state, startGame } = get();
       cpuTimers.forEach(t => clearTimeout(t));
-      const initial = createInitialState();
-      const gameState = startNewRound(initial, 0);
-      set({ state: gameState, cpuTimers: [] });
-      scheduleNextAction(gameState);
+      startGame(state.players[1].difficulty ?? 'medium');
     },
 
     nextRound() {

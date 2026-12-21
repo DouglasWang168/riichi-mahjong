@@ -10,6 +10,7 @@
 ## 目录 / 目次 / Table of Contents
 
 - [中文说明](#中文说明)
+- [AI 策略、模拟命令和实测结果](docs/ai-simulation.md)
 - [日本語説明](#日本語説明)
 - [English Guide](#english-guide)
 
