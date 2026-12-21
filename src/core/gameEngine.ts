@@ -140,6 +140,40 @@ export function startNewRound(state: GameState, dealerIndex: number): GameState 
 
 // ─── 获取当前玩家可用操作 ────────────────────────────────────
 
+/** A declaration is tied to a specific discard, not just a 14-tile shape. */
+export function getRiichiDiscards(state: GameState, playerIndex: number): Tile[] {
+  const p = state.players[playerIndex];
+  if (state.phase !== 'player_turn' || state.currentPlayerIndex !== playerIndex ||
+      !state.drawnTile || p.isRiichi || p.score < 1000 || state.wall.length < 4 ||
+      p.melds.some(m => m.type !== 'ankan')) return [];
+
+  const tiles = [...p.hand, state.drawnTile];
+  const codes = tiles.map(t => t.code);
+  if (calculateShanten(codes, p.melds.length) !== 0) return [];
+  const legal = new Set<TileCode>();
+  for (const code of new Set(codes)) {
+    const remaining = [...codes];
+    remaining.splice(remaining.indexOf(code), 1);
+    if (getTenpaiWaits(remaining, p.melds.length).some(wait =>
+      !p.melds.some(m => m.tiles[0].code === wait))) legal.add(code);
+  }
+  return tiles.filter(t => legal.has(t.code));
+}
+
+function canAnkan(state: GameState, playerIndex: number, code: TileCode): boolean {
+  const p = state.players[playerIndex];
+  if (state.phase !== 'player_turn' || state.currentPlayerIndex !== playerIndex ||
+      !state.drawnTile || !state.wall.length || state.kanDrawsLeft <= 0) return false;
+  if ([...p.hand, state.drawnTile].filter(t => t.code === code).length !== 4) return false;
+  if (!p.isRiichi) return true;
+  if (state.drawnTile.code !== code) return false;
+  const hand = p.hand.map(t => t.code);
+  const before = getTenpaiWaits(hand, p.melds.length);
+  const after = getTenpaiWaits(hand.filter(c => c !== code), p.melds.length + 1);
+  return before.length > 0 && !before.includes(code) && before.length === after.length &&
+    before.every((wait, i) => wait === after[i]);
+}
+
 export function getAvailableActionsForTurn(state: GameState, playerIndex: number): ActionOption[] {
   const actions: ActionOption[] = [];
   const player = state.players[playerIndex];
@@ -158,14 +192,14 @@ export function getAvailableActionsForTurn(state: GameState, playerIndex: number
   // 暗杠
   const ankanOptions = getAnkanOptions(hand14Codes);
   for (const code of ankanOptions) {
-    if (state.wall.length > 0 && state.kanDrawsLeft > 0) {
+    if (canAnkan(state, playerIndex, code)) {
       const tile = player.hand.find(t => t.code === code) || state.drawnTile;
       if (tile) actions.push({ type: 'ankan', tile });
     }
   }
 
   // 加杠
-  const kakanOptions = getKakanOptions(hand14Codes, player.melds);
+  const kakanOptions = player.isRiichi ? [] : getKakanOptions(hand14Codes, player.melds);
   for (const code of kakanOptions) {
     if (state.wall.length > 0 && state.kanDrawsLeft > 0) {
       const tile = player.hand.find(t => t.code === code) || state.drawnTile;
@@ -174,11 +208,8 @@ export function getAvailableActionsForTurn(state: GameState, playerIndex: number
   }
 
   // 立直
-  if (!player.isRiichi && player.melds.length === 0 && player.score >= 1000) {
-    const shanten = calculateShanten(hand14Codes, player.melds.length);
-    if (shanten === 0) {
-      actions.push({ type: 'riichi' });
-    }
+  for (const tile of getRiichiDiscards(state, playerIndex)) {
+    actions.push({ type: 'riichi', tile });
   }
 
   // 打牌（总是可以）
@@ -235,6 +266,13 @@ export function canWin(
 // ─── 打牌 ────────────────────────────────────────────────────
 
 export function applyDiscard(state: GameState, playerIndex: number, tileId: string): GameState {
+  if (state.currentPlayerIndex !== playerIndex ||
+      (state.phase !== 'player_turn' && state.phase !== 'meld_discard')) return state;
+  if (state.players[playerIndex].isRiichi && tileId !== state.drawnTile?.id) return state;
+  return discard(state, playerIndex, tileId);
+}
+
+function discard(state: GameState, playerIndex: number, tileId: string): GameState {
   const ns = structuredClone(state);
   const player = ns.players[playerIndex];
 
@@ -415,7 +453,8 @@ export function advanceToNextPlayer(state: GameState, fromPlayerIndex: number): 
 // ─── 声明立直 ────────────────────────────────────────────────
 
 export function applyRiichi(state: GameState, playerIndex: number, discardTileId: string): GameState {
-  let ns = structuredClone(state);
+  if (!getRiichiDiscards(state, playerIndex).some(t => t.id === discardTileId)) return state;
+  const ns = structuredClone(state);
   const player = ns.players[playerIndex];
 
   // 扣立直棒
@@ -431,9 +470,7 @@ export function applyRiichi(state: GameState, playerIndex: number, discardTileId
   ns.log.push(`${player.name}立直！`);
 
   // 打出立直声明牌
-  ns = applyDiscard(ns, playerIndex, discardTileId);
-
-  return ns;
+  return discard(ns, playerIndex, discardTileId);
 }
 
 // ─── 碰牌 ────────────────────────────────────────────────────
@@ -523,6 +560,7 @@ export function applyChi(state: GameState, playerIndex: number, combo: TileCode[
 // ─── 杠牌 ────────────────────────────────────────────────────
 
 export function applyAnkan(state: GameState, playerIndex: number, tileCode: TileCode): GameState {
+  if (!canAnkan(state, playerIndex, tileCode)) return state;
   const ns = structuredClone(state);
   const player = ns.players[playerIndex];
 
@@ -593,6 +631,8 @@ export function applyMinkan(state: GameState, playerIndex: number, fromPlayerInd
 }
 
 export function applyKakan(state: GameState, playerIndex: number, tileCode: TileCode): GameState {
+  if (state.players[playerIndex].isRiichi || state.phase !== 'player_turn' ||
+      state.currentPlayerIndex !== playerIndex || !state.wall.length || state.kanDrawsLeft <= 0) return state;
   const ns = structuredClone(state);
   const player = ns.players[playerIndex];
 
@@ -769,7 +809,7 @@ function handleRyuukyoku(state: GameState): GameState {
   for (let i = 0; i < 4; i++) {
     const p = ns.players[i];
     const hand13 = p.hand.map(t => t.code);
-    if (calculateShanten(hand13, p.melds.length) === 0) {
+    if (getTenpaiWaits(hand13, p.melds.length).length > 0) {
       tenpaiPlayers.push(i);
     }
   }

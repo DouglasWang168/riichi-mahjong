@@ -3,7 +3,6 @@
 // ============================================================
 import React, { useState } from 'react';
 import type { GameState, TileCode } from '../types/mahjong';
-import { getChiCombinations, getAnkanOptions, getKakanOptions } from '../core/handAnalyzer';
 import { getTileShort } from '../core/tiles';
 
 interface ActionPanelProps {
@@ -34,16 +33,15 @@ const ActionPanel: React.FC<ActionPanelProps> = ({
   const isMeldDiscard = phase === 'meld_discard' && currentPlayerIndex === 0;
   const isWaiting = waitingForPlayers[0];
 
-  const hand13 = player.hand.map(t => t.code);
-  const drawnTile = gameState.drawnTile;
-  const allCodes = [...hand13, ...(drawnTile ? [drawnTile.code] : [])];
-
   // 自己回合的可用操作
+  const drawnTile = gameState.drawnTile;
   const myActions = availableActions;
   const canTsumo = myActions.some(a => a.type === 'tsumo');
-  const canAnkanList = getAnkanOptions(allCodes);
-  const canKakanList = getKakanOptions(allCodes, player.melds);
-  const canRiichi = !player.isRiichi && myActions.some(a => a.type === 'riichi');
+  const canAnkanList = myActions.flatMap(a => a.type === 'ankan' && a.tile ? [a.tile.code] : []);
+  const canKakanList = myActions.flatMap(a => a.type === 'kakan' && a.tile ? [a.tile.code] : []);
+  const riichiTiles = myActions.flatMap(a => a.type === 'riichi' && a.tile ? [a.tile] : []);
+  const canRiichi = riichiTiles.length > 0;
+  const riichiNames = [...new Set(riichiTiles.map(t => getTileShort(t.code)))];
   const canDiscardNow = isPlayerTurn || isMeldDiscard;
 
   // 等待响应时的操作
@@ -52,18 +50,11 @@ const ActionPanel: React.FC<ActionPanelProps> = ({
   const canPonWait = waitingActions.some(a => a.type === 'pon');
   const canMinkanWait = waitingActions.some(a => a.type === 'minkan');
   const canChiWait = waitingActions.some(a => a.type === 'chi');
-  const chiOptions = canChiWait ? getChiCombinations(hand13, gameState.lastDiscard?.code ?? 0) : [];
+  const chiOptions = waitingActions.find(a => a.type === 'chi')?.chiCombos ?? [];
 
   // 打牌按钮
   const handleDiscard = () => {
-    if (selectedTileId) {
-      if (riichiMode) {
-        onRiichi(selectedTileId);
-        setRiichiMode(false);
-      } else {
-        onDiscard(selectedTileId);
-      }
-    }
+    if (selectedTileId) onDiscard(selectedTileId);
   };
 
   return (
@@ -155,8 +146,8 @@ const ActionPanel: React.FC<ActionPanelProps> = ({
       {/* 立直模式 */}
       {riichiMode && (
         <div className="action-group action-riichi-mode">
-          <div className="hint riichi-hint">立直中——请选择要打出的牌</div>
-          {selectedTileId && (
+          <div className="hint riichi-hint">立直可打：{riichiNames.join('、')}</div>
+          {selectedTileId && riichiTiles.some(t => t.id === selectedTileId) && (
             <button className="btn btn-riichi" onClick={() => {
               onRiichi(selectedTileId);
               setRiichiMode(false);

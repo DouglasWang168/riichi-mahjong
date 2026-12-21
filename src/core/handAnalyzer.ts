@@ -17,7 +17,9 @@ function shantenNormal(counts: number[], maxMentsu: number): number {
   let best = maxMentsu * 2;
 
   function dfs(pos: number, mentsu: number, taatsu: number, jantai: boolean): void {
-    const s = maxMentsu * 2 - 2 * mentsu - taatsu - (jantai ? 1 : 0);
+    // Later triplets/sequences can displace a previously selected incomplete group.
+    const usable = Math.min(taatsu, maxMentsu - mentsu);
+    const s = maxMentsu * 2 - 2 * mentsu - usable - (jantai ? 1 : 0);
     if (s < best) best = s;
     if (s < 0) return;
 
@@ -69,7 +71,7 @@ function shantenNormal(counts: number[], maxMentsu: number): number {
         const a = i + 1;
         if (Math.floor(a / 9) === suit && counts[a] > 0) {
           counts[i]--; counts[a]--;
-          dfs(i + 1, mentsu, taatsu + 1, jantai);
+          dfs(i, mentsu, taatsu + 1, jantai);
           counts[i]++; counts[a]++;
         }
       }
@@ -78,7 +80,7 @@ function shantenNormal(counts: number[], maxMentsu: number): number {
         const b = i + 2;
         if (Math.floor(b / 9) === suit && counts[b] > 0) {
           counts[i]--; counts[b]--;
-          dfs(i + 1, mentsu, taatsu + 1, jantai);
+          dfs(i, mentsu, taatsu + 1, jantai);
           counts[i]++; counts[b]++;
         }
       }
@@ -97,23 +99,9 @@ function shantenNormal(counts: number[], maxMentsu: number): number {
 
 /** 七对子向听数 */
 function shantenChiitoitsu(counts: number[]): number {
-  let pairs = 0;
-  let uniquePairs = 0;
-  for (let i = 0; i < 34; i++) {
-    if (counts[i] >= 2) {
-      pairs++;
-      uniquePairs++;
-    } else if (counts[i] === 1) {
-      // 单张可成对但算一个
-    }
-  }
-  // 需要7对，已有pairs个，但不能重复
-  // 七对需要7种不同的对
-  let pairCount = 0;
-  for (let i = 0; i < 34; i++) {
-    if (counts[i] >= 2) pairCount++;
-  }
-  return 6 - pairCount;
+  const pairs = counts.filter(n => n >= 2).length;
+  const distinct = counts.filter(n => n > 0).length;
+  return 6 - pairs + Math.max(0, 7 - distinct);
 }
 
 /** 国士无双向听数 */
@@ -147,17 +135,37 @@ export function calculateShanten(handCodes: TileCode[], meldCount: number = 0): 
     best = Math.min(best, shantenKokushi(counts));
   }
 
+  // Four identical tiles cannot be both a triplet and a single waiting for a fifth.
+  if (best === 0 && counts.includes(4) && handCodes.length === 13 - meldCount * 3
+    && !findWaits(handCodes, meldCount).length) return 1;
   return best;
 }
 
 /** 检查14张牌是否和牌（向听数=-1） */
 export function isWinningHand(hand13: TileCode[], winTile: TileCode, meldCount: number = 0): boolean {
-  return calculateShanten([...hand13, winTile], meldCount) === -1;
+  if (hand13.length !== 13 - meldCount * 3) return false;
+  const hand = [...hand13, winTile];
+  const counts = buildCounts(hand);
+  if (counts.some(n => n > 4)) return false;
+  if (!meldCount && (isChiitoitsu(hand) || isKokushi(hand))) return true;
+
+  // Prove the shape independently of the shanten estimate.
+  for (let i = 0; i < counts.length; i++) {
+    if (counts[i] < 2) continue;
+    counts[i] -= 2;
+    if (extractMentsu(counts, [])) return true;
+    counts[i] += 2;
+  }
+  return false;
 }
 
 /** 获取听牌等待列表（13张手牌 + melds） */
 export function getTenpaiWaits(hand13: TileCode[], meldCount: number = 0): TileCode[] {
-  if (calculateShanten(hand13, meldCount) !== 0) return [];
+  if (hand13.length !== 13 - meldCount * 3 || calculateShanten(hand13, meldCount) !== 0) return [];
+  return findWaits(hand13, meldCount);
+}
+
+function findWaits(hand13: TileCode[], meldCount: number): TileCode[] {
 
   const waits: TileCode[] = [];
   // 遍历所有34种牌

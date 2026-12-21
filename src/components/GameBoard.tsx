@@ -54,6 +54,7 @@ const GameBoard: React.FC = () => {
 
   const handleTileClick = (tileId: string) => {
     if (!isP0Turn && !isP0MeldDiscard) return;
+    if (p0.isRiichi && tileId !== state.drawnTile?.id) return;
     resumeAudio(); // 保证 AudioContext 激活
     setSelectedTileId(prev => prev === tileId ? undefined : tileId);
   };
@@ -211,7 +212,7 @@ const GameBoard: React.FC = () => {
                     onClick={() => handleTileClick(tile.id)}
                   >
                     {isHint && <span className="tile-hint-badge">荐</span>}
-                    <div className={`tile ${selectedTileId === tile.id ? 'tile-selected' : ''} ${isP0Turn || isP0MeldDiscard ? 'tile-clickable' : ''} ${tile.isAka ? 'tile-aka' : ''} ${isHint ? 'tile-hint' : ''}`}>
+                    <div className={`tile ${selectedTileId === tile.id ? 'tile-selected' : ''} ${!p0.isRiichi && (isP0Turn || isP0MeldDiscard) ? 'tile-clickable' : ''} ${tile.isAka ? 'tile-aka' : ''} ${isHint ? 'tile-hint' : ''}`}>
                       {renderTileContent(tile.code, tile.isAka)}
                     </div>
                   </div>

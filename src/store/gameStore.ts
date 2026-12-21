@@ -58,24 +58,13 @@ export const useGameStore = create<GameStore>((set, get) => {
       }
     }
 
-    if (phase === 'discard_wait') {
-      // 收集CPU的响应
-      const pendingPlayers = state.waitingForPlayers
-        .map((w, i) => (w && !players[i].isHuman ? i : -1))
-        .filter(i => i >= 0);
-
-      if (pendingPlayers.length > 0) {
-        const timer = window.setTimeout(() => {
-          collectCPUClaims(state, pendingPlayers);
-        }, CLAIM_WAIT_MS);
-        set(s => ({ cpuTimers: [...s.cpuTimers, timer] }));
-      } else if (!state.waitingForPlayers[0]) {
-        // 玩家0不需要响应，自动处理其他CPU的响应
-        const timer = window.setTimeout(() => {
-          collectAllCPUClaims(state);
-        }, CLAIM_WAIT_MS);
-        set(s => ({ cpuTimers: [...s.cpuTimers, timer] }));
-      }
+    // A human response resolves every seat together. Never race it with a CPU timer.
+    if (phase === 'discard_wait' && !state.waitingForPlayers[0]) {
+      const timer = window.setTimeout(() => {
+        if (get().state !== state) return;
+        updateState(resolveAllClaims(state, collectAllClaims(state)));
+      }, CLAIM_WAIT_MS);
+      set(s => ({ cpuTimers: [...s.cpuTimers, timer] }));
     }
 
     if (phase === 'meld_discard') {
@@ -120,44 +109,6 @@ export const useGameStore = create<GameStore>((set, get) => {
     updateState(newState);
   }
 
-  function collectCPUClaims(_state: GameState, cpuPlayerIndices: number[]) {
-    const currentState = get().state;
-    if (currentState.phase !== 'discard_wait') return;
-
-    const claims: ClaimResult[] = [];
-    const discardCode = currentState.lastDiscard?.code;
-    const fromPlayer = currentState.lastDiscardPlayer;
-
-    if (discardCode === undefined || fromPlayer === undefined) return;
-
-    for (const idx of cpuPlayerIndices) {
-      if (!currentState.waitingForPlayers[idx]) continue;
-      const claim = decideCPUClaim(currentState, idx, discardCode, fromPlayer);
-      claims.push(claim);
-    }
-
-    // 如果玩家0也需要响应，等待玩家输入（不自动处理）
-    if (currentState.waitingForPlayers[0]) {
-      // 存储CPU的claims，等玩家决定后合并
-      // 简化：直接处理所有CPU的claims，玩家的响应通过playerRon等函数处理
-      // 当玩家选择后再merge
-    } else {
-      // 玩家0不在等待列表，直接处理
-      const allClaims = collectAllClaims(currentState);
-      const newState = resolveAllClaims(currentState, allClaims);
-      updateState(newState);
-    }
-  }
-
-  function collectAllCPUClaims(_state: GameState) {
-    const currentState = get().state;
-    if (currentState.phase !== 'discard_wait') return;
-
-    const claims = collectAllClaims(currentState);
-    const newState = resolveAllClaims(currentState, claims);
-    updateState(newState);
-  }
-
   function collectAllClaims(state: GameState): ClaimResult[] {
     const claims: ClaimResult[] = [];
     const discardCode = state.lastDiscard?.code;
@@ -173,6 +124,23 @@ export const useGameStore = create<GameStore>((set, get) => {
     }
 
     return claims;
+  }
+
+  function respond(type: ClaimResult['type'], combo?: TileCode[]) {
+    const { state } = get();
+    if (state.phase !== 'discard_wait' || !state.waitingForPlayers[0]) return;
+    const action = state.pendingActions[0].find(a => a.type === type);
+    if (!action) return;
+    if (type === 'chi' && !action.chiCombos?.some(pair =>
+      combo?.length === 2 && combo[0] === pair[0] && combo[1] === pair[1])) return;
+
+    const claims: ClaimResult[] = [{ type, playerIndex: 0, combo }, ...collectAllClaims(state)];
+    const next = resolveAllClaims(state, claims);
+    if (type === 'skip' && state.pendingActions[0].some(a => a.type === 'ron') &&
+        !(next.phase === 'player_turn' && next.currentPlayerIndex === 0)) {
+      next.players[0].isTempFuriten = true;
+    }
+    updateState(next);
   }
 
   // ─── 公开方法 ─────────────────────────────────────────────
@@ -229,14 +197,7 @@ export const useGameStore = create<GameStore>((set, get) => {
       updateState(newState);
     },
 
-    playerRon() {
-      const { state } = get();
-      if (!state.waitingForPlayers[0]) return;
-
-      const fromPlayer = state.lastDiscardPlayer!;
-      const newState = applyWin(state, 0, 'ron', fromPlayer);
-      updateState(newState);
-    },
+    playerRon() { respond('ron'); },
 
     playerRiichi(tileId: string) {
       const { state } = get();
@@ -246,54 +207,9 @@ export const useGameStore = create<GameStore>((set, get) => {
       updateState(newState);
     },
 
-    playerChi(combo: TileCode[]) {
-      const { state } = get();
-      if (!state.waitingForPlayers[0]) return;
-
-      // CPU的claims先收集（skip所有）
-      const cpuClaims: ClaimResult[] = [];
-      for (let i = 1; i < 4; i++) {
-        if (state.waitingForPlayers[i]) {
-          cpuClaims.push({ type: 'skip', playerIndex: i });
-        }
-      }
-      const playerClaim: ClaimResult = { type: 'chi', playerIndex: 0, combo };
-      const allClaims = [playerClaim, ...cpuClaims];
-      const newState = resolveAllClaims(state, allClaims);
-      updateState(newState);
-    },
-
-    playerPon() {
-      const { state } = get();
-      if (!state.waitingForPlayers[0]) return;
-
-      const cpuClaims: ClaimResult[] = [];
-      for (let i = 1; i < 4; i++) {
-        if (state.waitingForPlayers[i]) {
-          cpuClaims.push({ type: 'skip', playerIndex: i });
-        }
-      }
-      const playerClaim: ClaimResult = { type: 'pon', playerIndex: 0 };
-      const allClaims = [playerClaim, ...cpuClaims];
-      const newState = resolveAllClaims(state, allClaims);
-      updateState(newState);
-    },
-
-    playerMinkan() {
-      const { state } = get();
-      if (!state.waitingForPlayers[0]) return;
-
-      const cpuClaims: ClaimResult[] = [];
-      for (let i = 1; i < 4; i++) {
-        if (state.waitingForPlayers[i]) {
-          cpuClaims.push({ type: 'skip', playerIndex: i });
-        }
-      }
-      const playerClaim: ClaimResult = { type: 'minkan', playerIndex: 0 };
-      const allClaims = [playerClaim, ...cpuClaims];
-      const newState = resolveAllClaims(state, allClaims);
-      updateState(newState);
-    },
+    playerChi(combo: TileCode[]) { respond('chi', combo); },
+    playerPon() { respond('pon'); },
+    playerMinkan() { respond('minkan'); },
 
     playerAnkan(tileCode: TileCode) {
       const { state } = get();
@@ -311,29 +227,6 @@ export const useGameStore = create<GameStore>((set, get) => {
       updateState(newState);
     },
 
-    playerSkip() {
-      const { state } = get();
-      if (!state.waitingForPlayers[0]) return;
-
-      // 玩家跳过，其他CPU可能已经处理
-      const cpuClaims = collectAllClaims(state);
-      const playerSkip: ClaimResult = { type: 'skip', playerIndex: 0 };
-
-      // 设置临时振听
-      const newStateBase = {
-        ...state,
-        players: state.players.map((p, i) => {
-          if (i !== 0) return p;
-          const discardCode = state.lastDiscard?.code;
-          if (!discardCode) return p;
-          // 如果跳过的是自己可以荣和的牌，设置临时振听
-          return { ...p, isTempFuriten: true };
-        }),
-      } as GameState;
-
-      const allClaims = [playerSkip, ...cpuClaims];
-      const newState = resolveAllClaims(newStateBase, allClaims);
-      updateState(newState);
-    },
+    playerSkip() { respond('skip'); },
   };
 });

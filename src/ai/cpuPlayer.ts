@@ -6,7 +6,7 @@ import {
   calculateShanten, getChiCombinations, canPon, canMinkan,
   getAnkanOptions, getKakanOptions
 } from '../core/handAnalyzer';
-import { canWin } from '../core/gameEngine';
+import { canWin, getRiichiDiscards } from '../core/gameEngine';
 import { isTerminalOrHonor } from '../core/tiles';
 import type { ClaimResult } from '../core/gameEngine';
 
@@ -30,39 +30,23 @@ export function chooseTileToDiscard(
   const allTiles: Tile[] = [...player.hand, ...(drawnTile ? [drawnTile] : [])];
   const allCodes = allTiles.map(t => t.code);
 
-  if (allTiles.length === 0) return player.hand[0]?.id ?? '';
+  if (player.isRiichi) return drawnTile?.id ?? '';
+  if (allTiles.length === 0) return '';
 
   // 对每张牌计算打出后的向听数
-  type Option = { tileId: string; code: TileCode; shanten: number; score: number };
+  type Option = { tileId: string; shanten: number; score: number };
   const options: Option[] = [];
 
   for (const tile of allTiles) {
     const remaining = allCodes.filter((_, i) => allTiles[i].id !== tile.id);
     const shanten = calculateShanten(remaining, player.melds.length);
-    let score = -shanten * 100;
-
-    // 难度修正
-    if (difficulty !== 'easy') {
-      score += getTileValue(tile.code, difficulty, state, playerIndex);
-    }
-
-    options.push({ tileId: tile.id, code: tile.code, shanten, score });
+    const score = difficulty === 'easy' ? 0 : getTileValue(tile.code, difficulty, state, playerIndex);
+    options.push({ tileId: tile.id, shanten, score });
   }
 
-  // 排序：优先向听数小，同向听数看score
-  options.sort((a, b) => {
-    if (a.shanten !== b.shanten) return a.shanten - b.shanten;
-    return b.score - a.score; // score越高越不打
-  });
-
-  // 选择最好的打牌（即打出向听数最小的，score最低的）
-  // 实际上：打出选项中score最低的
-  const worst = [...options].sort((a, b) => {
-    if (a.shanten !== b.shanten) return b.shanten - a.shanten; // 打出后向听数大的
-    return a.score - b.score; // 价值低的先打
-  });
-
-  return worst[0]?.tileId ?? allTiles[0].id;
+  // Minimize shanten first. On ties discard the least valuable tile.
+  options.sort((a, b) => a.shanten - b.shanten || a.score - b.score);
+  return options[0].tileId;
 }
 
 /**
@@ -205,35 +189,14 @@ export function shouldRiichi(
   state: GameState,
   playerIndex: number
 ): boolean {
-  const player = state.players[playerIndex];
-  if (player.isRiichi) return false;
-  if (player.melds.length > 0) return false;
-  if (player.score < 1000) return false;
-
-  const allCodes = [...player.hand.map(t => t.code), state.drawnTile?.code].filter(Boolean) as TileCode[];
-  const shanten = calculateShanten(allCodes, 0);
-
-  if (shanten !== 0) return false; // 不在听牌
-
-  // 初级：总是立直
-  // 中/高级：判断是否值得立直
-  return true;
+  return getRiichiDiscards(state, playerIndex).length > 0;
 }
 
 /**
  * 选择立直时打出的牌（打出后仍然听牌的牌）
  */
 export function chooseRiichiDiscard(state: GameState, playerIndex: number): string | null {
-  const player = state.players[playerIndex];
-  const allTiles: Tile[] = [...player.hand, ...(state.drawnTile ? [state.drawnTile] : [])];
-
-  for (const tile of allTiles) {
-    const remaining = allTiles.filter(t => t.id !== tile.id).map(t => t.code);
-    const shanten = calculateShanten(remaining, 0);
-    if (shanten === 0) return tile.id;
-  }
-
-  return null;
+  return getRiichiDiscards(state, playerIndex)[0]?.id ?? null;
 }
 
 // ─── 暗杠/加杠决策 ──────────────────────────────────────────
@@ -284,25 +247,19 @@ export function decideCPUTurn(state: GameState, playerIndex: number): CPUDecisio
     return { action: 'tsumo' };
   }
 
-  // 2. 检查加杠
-  const kakanCode = shouldKakan(state, playerIndex);
-  if (kakanCode !== null) {
-    return { action: 'kakan', tileCode: kakanCode };
+  if (player.isRiichi && drawnTile) {
+    return { action: 'discard', tileId: drawnTile.id };
   }
 
-  // 3. 检查暗杠
-  const ankanCode = shouldAnkan(state, playerIndex);
-  if (ankanCode !== null) {
-    return { action: 'ankan', tileCode: ankanCode };
+  if (drawnTile && state.wall.length && state.kanDrawsLeft > 0) {
+    const kakanCode = shouldKakan(state, playerIndex);
+    if (kakanCode !== null) return { action: 'kakan', tileCode: kakanCode };
+    const ankanCode = shouldAnkan(state, playerIndex);
+    if (ankanCode !== null) return { action: 'ankan', tileCode: ankanCode };
   }
 
-  // 4. 检查立直
-  if (!player.isRiichi && shouldRiichi(state, playerIndex)) {
-    const riichiDiscard = chooseRiichiDiscard(state, playerIndex);
-    if (riichiDiscard) {
-      return { action: 'riichi', tileId: riichiDiscard };
-    }
-  }
+  const riichiDiscard = chooseRiichiDiscard(state, playerIndex);
+  if (riichiDiscard) return { action: 'riichi', tileId: riichiDiscard };
 
   // 5. 打牌
   const discardId = chooseTileToDiscard(state, playerIndex);
