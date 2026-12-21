@@ -51,7 +51,7 @@ const PlayerArea: React.FC<PlayerAreaProps> = ({
       {player.melds.length > 0 && (
         <div className="melds-area">
           {player.melds.map((m, i) => (
-            <MeldComp key={i} meld={m} small />
+            <MeldComp key={i} meld={m} ownerWind={player.wind} small />
           ))}
         </div>
       )}

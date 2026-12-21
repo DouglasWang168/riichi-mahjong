@@ -57,6 +57,7 @@ export interface PlayerState {
   wind: Wind;               // 自风
   isRiichi: boolean;        // 是否立直
   isDoubleRiichi: boolean;  // 是否双立直
+  riichiDiscardId?: string; // 立直宣言牌的实体 ID，被鸣走后仍保留
   riichiTurn: number;       // 立直时的巡数
   ippatsuAvailable: boolean;// 一发是否有效
   isFuriten: boolean;       // 当前舍牌振听或立直后见逃

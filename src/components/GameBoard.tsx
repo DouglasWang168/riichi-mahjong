@@ -4,14 +4,17 @@
 import React, { useState, useMemo } from 'react';
 import { useGameStore } from '../store/gameStore';
 import DiscardArea from './DiscardArea';
+import { claimedDiscards } from '../core/river';
+import TileComp from './TileComp';
+import type { Tile } from '../types/mahjong';
 import ActionPanel from './ActionPanel';
 import InfoPanel from './InfoPanel';
 import WinDialog from './WinDialog';
 import MeldComp from './MeldComp';
 import { useSoundEffects } from '../hooks/useSoundEffects';
 import { resumeAudio } from '../audio/soundEngine';
-import { getBestDiscard, collectSeenCodes } from '../core/discardAdvisor';
-import { getTileShort } from '../core/tiles';
+import { getDiscardAdvice, tileName } from '../core/discardAdvisor';
+import DiscardHint from './DiscardHint';
 
 const WIND_CN: Record<string, string> = { east: '东', south: '南', west: '西', north: '北' };
 
@@ -34,23 +37,17 @@ const GameBoard: React.FC = () => {
 
   const isP0Turn = phase === 'player_turn' && currentPlayerIndex === 0;
   const isP0MeldDiscard = phase === 'meld_discard' && currentPlayerIndex === 0;
-  const canHint = (isP0Turn || isP0MeldDiscard) && !p0.isRiichi;
-
   const lastDiscardId = state.lastDiscard?.id;
+  const claimed = claimedDiscards(players);
 
-  // ─── 打牌建议（useMemo 避免每帧重算）─────────────────────
-  const discardAdvice = useMemo(() => {
-    if (!canHint) return null;
-    const handCodes = [
-      ...p0.hand.map(t => t.code),
-      ...(state.drawnTile && currentPlayerIndex === 0 ? [state.drawnTile.code] : []),
-    ];
-    if (handCodes.length === 0) return null;
-    const seen = collectSeenCodes(state);
-    return getBestDiscard(handCodes, p0.melds, seen);
-  }, [canHint, p0.hand, p0.melds, currentPlayerIndex, state]);
-
-  const hintCode = discardAdvice?.bestCode;
+  const advice = useMemo(() => getDiscardAdvice(state), [state]);
+  const hintId = advice?.pick.tile.id;
+  const logRef = React.useRef<HTMLDivElement>(null);
+  const followLog = React.useRef(true);
+  React.useLayoutEffect(() => {
+    const log = logRef.current;
+    if (log && (followLog.current || state.log.length <= 1)) log.scrollTop = log.scrollHeight;
+  }, [state.log.length]);
 
   const handleTileClick = (tileId: string) => {
     if (!isP0Turn && !isP0MeldDiscard) return;
@@ -69,6 +66,22 @@ const GameBoard: React.FC = () => {
     resumeAudio();
     playerRiichi(tileId);
     setSelectedTileId(undefined);
+  };
+
+  const handTile = (tile: Tile, drawn = false) => {
+    const isHint = tile.id === hintId;
+    const selected = tile.id === selectedTileId;
+    const enabled = (isP0Turn || isP0MeldDiscard) && (!p0.isRiichi || drawn);
+    return (
+      <button key={tile.id} type="button" className="tile-wrapper"
+        aria-label={tileName(tile)} aria-pressed={selected} disabled={!enabled}
+        onClick={() => handleTileClick(tile.id)}>
+        {isHint && <span className="tile-hint-badge">荐</span>}
+        <TileComp tile={tile} selected={selected}
+          className={[drawn && 'tile-drawn', enabled && 'tile-clickable', tile.isAka && 'tile-aka',
+            isHint && 'tile-hint'].filter(Boolean).join(' ')} />
+      </button>
+    );
   };
 
   return (
@@ -107,10 +120,10 @@ const GameBoard: React.FC = () => {
         <div className="board-center">
           {/* CPU2（对面）区 */}
           <div className="center-row-top">
-            <DiscardArea discards={p2.discards} position="top" lastDiscardId={lastDiscardId} />
+            <DiscardArea player={p2} claimed={claimed} position="top" lastDiscardId={lastDiscardId} />
             {p2.melds.length > 0 && (
               <div className="zone-melds">
-                {p2.melds.map((m, i) => <MeldComp key={i} meld={m} small />)}
+                {p2.melds.map((m, i) => <MeldComp key={i} meld={m} ownerWind={p2.wind} small />)}
               </div>
             )}
           </div>
@@ -121,14 +134,14 @@ const GameBoard: React.FC = () => {
               {/* CPU3（上家）名称放在河区顶部 */}
               <div className="side-cpu-info">
                 <span className="cpu-wind">{WIND_CN[p3.wind]}</span>
-                <span className="side-cpu-name">{p3.name}</span>
+                <span className="side-cpu-name">{p3.name}</span><span className="mobile-count">手牌 {p3.hand.length + Number(!!state.drawnTile && currentPlayerIndex===3)}</span>
                 <span className="cpu-score">{p3.score.toLocaleString()}</span>
                 {p3.isRiichi && <span className="badge-riichi">立直</span>}
               </div>
-              <DiscardArea discards={p3.discards} position="left" lastDiscardId={lastDiscardId} />
+              <DiscardArea player={p3} claimed={claimed} position="left" lastDiscardId={lastDiscardId} />
               {p3.melds.length > 0 && (
                 <div className="zone-melds">
-                  {p3.melds.map((m, i) => <MeldComp key={i} meld={m} small />)}
+                  {p3.melds.map((m, i) => <MeldComp key={i} meld={m} ownerWind={p3.wind} small />)}
                 </div>
               )}
             </div>
@@ -146,25 +159,25 @@ const GameBoard: React.FC = () => {
               {/* CPU1（下家）名称放在河区顶部 */}
               <div className="side-cpu-info">
                 <span className="cpu-wind">{WIND_CN[p1.wind]}</span>
-                <span className="side-cpu-name">{p1.name}</span>
+                <span className="side-cpu-name">{p1.name}</span><span className="mobile-count">手牌 {p1.hand.length + Number(!!state.drawnTile && currentPlayerIndex===1)}</span>
                 <span className="cpu-score">{p1.score.toLocaleString()}</span>
                 {p1.isRiichi && <span className="badge-riichi">立直</span>}
               </div>
               {p1.melds.length > 0 && (
                 <div className="zone-melds">
-                  {p1.melds.map((m, i) => <MeldComp key={i} meld={m} small />)}
+                  {p1.melds.map((m, i) => <MeldComp key={i} meld={m} ownerWind={p1.wind} small />)}
                 </div>
               )}
-              <DiscardArea discards={p1.discards} position="right" lastDiscardId={lastDiscardId} />
+              <DiscardArea player={p1} claimed={claimed} position="right" lastDiscardId={lastDiscardId} />
             </div>
           </div>
 
           {/* 玩家（自己）区 */}
           <div className="center-row-bottom">
-            <DiscardArea discards={p0.discards} position="bottom" lastDiscardId={lastDiscardId} />
+            <DiscardArea player={p0} claimed={claimed} position="bottom" lastDiscardId={lastDiscardId} />
             {p0.melds.length > 0 && (
               <div className="zone-melds">
-                {p0.melds.map((m, i) => <MeldComp key={i} meld={m} small />)}
+                {p0.melds.map((m, i) => <MeldComp key={i} meld={m} ownerWind={p0.wind} small />)}
               </div>
             )}
           </div>
@@ -184,62 +197,16 @@ const GameBoard: React.FC = () => {
 
       {/* ─── 底部：玩家手牌 + 操作 ─── */}
       <div className="board-bottom">
-        {/* 打牌建议提示栏 */}
-        {discardAdvice && (
-          <div className="discard-hint-bar">
-            💡 建议打出：
-            <span className="hint-tile-name">{getTileShort(discardAdvice.bestCode)}</span>
-            {discardAdvice.shanten <= 0
-              ? <span className="hint-tenpai"> · 听牌 · 剩余有效牌 <b>{discardAdvice.usefulLeft}</b> 张</span>
-              : <span className="hint-normal"> · 向听数 <b>{discardAdvice.shanten}</b> · 改良牌 <b>{discardAdvice.usefulLeft}</b> 张</span>
-            }
-          </div>
-        )}
+        <div className="hint-slot">{advice && <DiscardHint advice={advice} />}</div>
 
         {/* 玩家手牌 */}
         <div className="player-hand-area">
           <div className="player-hand-tiles">
-            {(() => {
-              // 只高亮第一张匹配推荐 code 的牌
-              const hintIndex = canHint ? p0.hand.findIndex(tile => tile.code === hintCode) : -1;
-              return p0.hand.map((tile, index) => {
-                const isHint = index === hintIndex;
-                return (
-                  <div
-                    key={tile.id}
-                    className={`tile-wrapper ${selectedTileId === tile.id ? 'tile-wrapper-selected' : ''} ${isHint ? 'tile-wrapper-hint' : ''}`}
-                    onClick={() => handleTileClick(tile.id)}
-                  >
-                    {isHint && <span className="tile-hint-badge">荐</span>}
-                    <div className={`tile ${selectedTileId === tile.id ? 'tile-selected' : ''} ${!p0.isRiichi && (isP0Turn || isP0MeldDiscard) ? 'tile-clickable' : ''} ${tile.isAka ? 'tile-aka' : ''} ${isHint ? 'tile-hint' : ''}`}>
-                      {renderTileContent(tile.code, tile.isAka)}
-                    </div>
-                  </div>
-                );
-              });
-            })()}
+            {p0.hand.map(tile=>handTile(tile))}
           </div>
-
-          {/* 摸牌（单独显示） */}
-          {state.drawnTile && currentPlayerIndex === 0 && (() => {
-            const tile = state.drawnTile!;
-            // 如果手牌中没找到推荐code，看摸牌是否匹配
-            const handHasHint = p0.hand.some(t => t.code === hintCode);
-            const isHint = canHint && !handHasHint && tile.code === hintCode;
-            return (
-              <div className="drawn-tile-separator">
-                <div
-                  className={`tile-wrapper ${selectedTileId === tile.id ? 'tile-wrapper-selected' : ''} ${isHint ? 'tile-wrapper-hint' : ''}`}
-                  onClick={() => handleTileClick(tile.id)}
-                >
-                  {isHint && <span className="tile-hint-badge">荐</span>}
-                  <div className={`tile tile-drawn ${selectedTileId === tile.id ? 'tile-selected' : ''} ${isP0Turn || isP0MeldDiscard ? 'tile-clickable' : ''} ${tile.isAka ? 'tile-aka' : ''} ${isHint ? 'tile-hint' : ''}`}>
-                    {renderTileContent(tile.code, tile.isAka)}
-                  </div>
-                </div>
-              </div>
-            );
-          })()}
+          {state.drawnTile && currentPlayerIndex === 0 && (
+            <div className="drawn-tile-separator">{handTile(state.drawnTile, true)}</div>
+          )}
         </div>
 
         {/* 玩家信息 */}
@@ -266,9 +233,12 @@ const GameBoard: React.FC = () => {
           selectedTileId={selectedTileId}
         />
 
-        {/* 游戏日志（最后5条） */}
-        <div className="game-log">
-          {state.log.slice(-5).map((msg, i) => (
+        <div className="game-log" role="log" aria-label="对局记录" tabIndex={0} ref={logRef}
+          onScroll={e=>{
+            const el=e.currentTarget;
+            followLog.current=el.scrollHeight-el.scrollTop-el.clientHeight<4;
+          }}>
+          {state.log.map((msg, i) => (
             <div key={i} className="log-entry">{msg}</div>
           ))}
         </div>
@@ -285,34 +255,5 @@ const GameBoard: React.FC = () => {
     </div>
   );
 };
-
-function renderTileContent(code: number, isAka?: boolean) {
-  const man = code >= 11 && code <= 19;
-  const pin = code >= 21 && code <= 29;
-  const sou = code >= 31 && code <= 39;
-
-  if (man || pin || sou) {
-    const num = man ? code - 10 : pin ? code - 20 : code - 30;
-    const suit = man ? '万' : pin ? '筒' : '索';
-    const color = man ? '#cc2200' : pin ? '#1155cc' : '#116611';
-    return (
-      <div className="tile-content" style={{ color: isAka ? '#cc2200' : color }}>
-        <span className="tile-num">{isAka ? '★' : num}</span>
-        <span className="tile-suit">{suit}</span>
-      </div>
-    );
-  }
-
-  const honorMap: Record<number, [string, string]> = {
-    41: ['東', '#444'], 42: ['南', '#444'], 43: ['西', '#444'], 44: ['北', '#444'],
-    51: ['白', '#999'], 52: ['發', '#116611'], 53: ['中', '#cc2200'],
-  };
-  const [char, color] = honorMap[code] ?? ['?', '#333'];
-  return (
-    <div className="tile-content" style={{ color }}>
-      <span className="tile-honor">{char}</span>
-    </div>
-  );
-}
 
 export default GameBoard;

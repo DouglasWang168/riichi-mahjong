@@ -250,30 +250,6 @@ body {
   line-height: 1.4;
 }
 
-/* 推荐提示栏（手牌上方） */
-.discard-hint-bar {
-  font-size: 12px;
-  color: #b0e8b0;
-  background: rgba(0, 80, 20, 0.55);
-  border: 1px solid rgba(34,204,85,0.3);
-  border-radius: 5px;
-  padding: 4px 12px;
-  text-align: center;
-  max-width: 500px;
-}
-
-.hint-tile-name {
-  font-weight: bold;
-  color: #50ee80;
-  font-size: 13px;
-  margin: 0 2px;
-}
-
-.hint-tenpai { color: #90ee90; }
-.hint-tenpai b { color: #50ee80; }
-.hint-normal { color: #a0d0a0; }
-.hint-normal b { color: #50ee80; }
-
 .tile-highlighted {
   border-color: #e8c000;
   box-shadow: 2px 2px 0 var(--tile-shadow), 0 0 6px rgba(232,192,0,0.6);
@@ -720,4 +696,151 @@ body {
   .tile-small .tile-honor { font-size: 11px; }
   .board-left, .board-right { min-width: 44px; max-width: 56px; }
   .info-panel { min-width: 120px; }
+}
+
+/* 牌河中的鸣牌只占历史位置，不再显示第二张牌面。 */
+.river-slot {
+  position: relative;
+  width: var(--tile-sm-w);
+  height: var(--tile-sm-h);
+}
+.river-claimed {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  font-size: 11px;
+  color: #d0e8d9;
+  border: 1px dashed #80b796;
+  border-radius: 4px;
+  background: #0d4529;
+}
+.river-declaration {
+  position: absolute;
+  z-index: 6;
+  top: -4px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #932264;
+  border: 1px solid #ffbbdc;
+  color: white;
+  font: bold 10px/1.1 sans-serif;
+  white-space: nowrap;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+.river-riichi .tile, .river-riichi .river-claimed {
+  border: 2px solid #ff83ba;
+  padding-top: 5px;
+}
+.river-riichi .tile-content { transform: scale(.85); }
+.meld { flex-direction: column; align-items: center; gap: 3px; }
+.meld-label { font-size: 11px; line-height: 1.25; color: #ffdf95; white-space: nowrap; }
+.meld-ankan .meld-label { color: #b1ebff; }
+.meld-tiles { display: flex; gap: 1px; align-items: center; }
+.meld-called {
+  margin-inline: calc((var(--tile-sm-h) - var(--tile-sm-w)) / 2);
+  outline: 1px solid #f4bc40;
+}
+.zone-melds { justify-content: center; }
+.center-col-side .zone-melds { max-width: calc(var(--tile-sm-w) * 10); }
+.board-middle { overflow: auto; }
+.board-center { margin: auto; min-width: min-content; }
+.river-info-center { max-width: 226px; }
+.info-panel { max-width: 100%; }
+.cpu-hand-left, .cpu-hand-right { max-height: 100%; }
+.cpu-hand-left .tile, .cpu-hand-right .tile { height: clamp(18px,calc((100dvh - 410px) / 14),var(--tile-sm-h)); }
+.board-top { min-height: 0; flex-shrink: 0; }
+.board-bottom { flex-shrink: 0; }
+.game-board { height: calc(100dvh - 56px); min-height: 540px; }
+.game-log {
+  height: 56px;
+  flex: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.log-entry { color: #c7d8c7; }
+button.tile-wrapper { background: none; border: 0; font: inherit; display: flex; }
+button.tile-wrapper:focus-visible, .discard-hint-bar:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+.action-panel { justify-content: center; }
+.discard-steps { display: flex; align-items: center; gap: 12px; color: #cce2cb; }
+.active-step { color: #ffe080; font-weight: bold; }
+.btn-discard { min-width: 154px; background: #ffce69; color: #193821; }
+.btn-discard:disabled { background: #164931; color: #a1bfab; cursor: default; transform: none; box-shadow: none; }
+.hint-slot { height: 40px; padding-bottom: 10px; display: grid; place-items: center; }
+.discard-hint-bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  background: #103f2a;
+  color: #edf8e6;
+  border: 1px solid #66a67e;
+  padding: 5px 12px;
+  border-radius: 6px;
+  font: inherit; font-size: 13px; line-height: 1.3;
+  cursor: pointer;
+}
+.discard-hint-bar strong, .advice-dialog strong { color: #ffdc89; }
+.hint-why { color: #a2f4c5; text-decoration: underline; text-underline-offset: 3px; }
+.advice-dialog {
+  margin: auto;
+  padding: 20px;
+  width: min(510px,94vw);
+  max-height: 88dvh;
+  overflow-y: auto;
+  color: #edf6e9;
+  background: #113d2b;
+  border: 1px solid #79a889;
+  border-radius: 12px;
+  line-height: 1.6;
+}
+.advice-dialog::backdrop { background: #00120dc4; }
+.advice-dialog header { display: flex; justify-content: space-between; align-items: center; }
+.advice-dialog h2 { font-size: 20px; color: #ffe2a4; }
+.advice-dialog h3 { font-size: 14px; }
+.close-hint { padding: 5px 12px; background: transparent; border: 1px solid #7aaf90; color: white; border-radius: 5px; cursor: pointer; }
+.advice-dialog p { margin: 10px 0; }
+.advice-dialog dl { display: grid; grid-template-columns: 5em 1fr; gap: 6px; padding-block: 12px; margin-bottom: 12px; border-block: 1px solid #ffffff30; }
+.advice-dialog dt, .hint-note { color: #b1ceb9; }
+.outs-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(125px,1fr)); gap: 5px; margin-top: 5px; }
+.outs-grid div { background: #092d20; font-size: 12px; display: flex; align-items: center; justify-content: space-between; padding: 5px 8px; border-radius: 4px; }
+.outs-grid b { color: #f9e2aa; }
+.hint-note { font-size: 12px; }
+.alternative { border-left: 3px solid #efc073; background: #ffffff0c; padding: 8px 12px; }
+.win-dialog { max-width: 660px; max-height: 94dvh; padding: 18px 24px; }
+.winning-hand, .win-concealed { display: flex; align-items: end; justify-content: center; flex-wrap: wrap; }
+.winning-hand { gap: 10px; margin: 12px 0; padding: 12px 6px; background: #0e382a; border-radius: 6px; }
+.win-concealed { gap: 2px; padding-bottom: 2px; }
+.winning-tile { display: grid; gap: 3px; justify-items: center; font-size: 11px; color: #ffdb77; padding-bottom: 2px; }
+.winning-tile .tile { outline: 2px solid #f9bd48; }
+@media (max-height: 810px) {
+  .board-center { --tile-sm-w: 23px; --tile-sm-h: 32px; }
+  .discard-left, .discard-right { grid-template-columns: repeat(6,var(--tile-sm-w)); }
+  .board-center .tile-small .tile-num { font-size: 12px; }
+  .board-bottom { gap: 2px; }
+  .game-log { height: 40px; }
+  .win-dialog .yaku-item, .win-dialog .payment-row { padding-block: 4px; }
+}
+.mobile-count { display: none; }
+@media (max-width: 700px) {
+  .mobile-count { display: inline; }
+  .board-left, .board-right { display: none; }
+  .river-info-center { width: clamp(118px, calc(100vw - 236px), 202px); }
+  .info-panel { padding: 6px; }
+  .score-name { max-width: 75px; }
+  .dora-tiles { gap: 2px; }
+  .center-row-top,.center-row-bottom { max-width: 96vw; flex-wrap: wrap; justify-content: center; }
+  .river-claimed { font-size: 9px; }
+  .board-center { --tile-sm-w: 20px; --tile-sm-h: 28px; }
+  .discard-left, .discard-right { grid-template-columns: repeat(4,var(--tile-sm-w)); }
+  .center-col-side .zone-melds { max-width: 110px; }
+  .side-cpu-info { max-width: 109px; }
+  .board-bottom { --tile-w: clamp(19px,calc((100vw - 62px) / 14),36px); }
+  .discard-hint-bar { gap: 4px; font-size: 11px; padding-inline: 6px; }
+  .win-dialog { width: 97%; padding: 12px; }
+  .payment-row { font-size: 12px; padding: 6px; }
+  .action-group { gap: 4px; }
+  .action-group .btn { padding: 8px; font-size: 13px; }
+  .discard-steps { gap: 5px; font-size: 12px; }
+  .btn-discard { min-width: 125px; }
 }

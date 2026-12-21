@@ -3,7 +3,7 @@
 // ============================================================
 import React from 'react';
 import type { GameState, WinResult, RyuukyokuResult } from '../types/mahjong';
-// tiles imported for TileComp
+import MeldComp from './MeldComp';
 import TileComp from './TileComp';
 
 interface WinDialogProps {
@@ -48,9 +48,18 @@ const WinResultPanel: React.FC<{
           {winner.name} {result.winType === 'tsumo' ? '自摸' : '荣和'}！
         </div>
 
-        <div className="win-tile-display">
-          <TileComp tile={result.winTile} />
-        </div>
+        <section className="winning-hand" aria-label="完整和牌">
+          <div className="win-concealed" aria-label="手牌">
+            {winner.hand.map(t => <TileComp key={t.id} tile={t} small />)}
+          </div>
+          {winner.melds.map(m => (
+            <MeldComp key={m.tiles[0].id} meld={m} ownerWind={winner.wind} small reveal />
+          ))}
+          <div className="winning-tile">
+            <span>{result.winType === 'tsumo' ? '自摸牌' : '荣和牌'}</span>
+            <TileComp tile={result.winTile} small />
+          </div>
+        </section>
 
         {loser && (
           <div className="loser-info">点炮：{loser.name}</div>
@@ -84,7 +93,7 @@ const WinResultPanel: React.FC<{
         <div className="score-summary">
           <div className="score-label">
             {result.scoreLabel}
-            {!result.isMangan && ` (${result.han}番${result.fu}符)`}
+            {result.isMangan && (result.fu ? ` · ${result.han}番 ${result.fu}符` : ' · 不计番符')}
           </div>
         </div>
 

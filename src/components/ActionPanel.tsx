@@ -3,6 +3,7 @@
 // ============================================================
 import React, { useState } from 'react';
 import type { GameState, TileCode } from '../types/mahjong';
+import { tileName } from '../core/discardAdvisor';
 import { getTileShort } from '../core/tiles';
 
 interface ActionPanelProps {
@@ -31,7 +32,7 @@ const ActionPanel: React.FC<ActionPanelProps> = ({
 
   const isPlayerTurn = phase === 'player_turn' && currentPlayerIndex === 0;
   const isMeldDiscard = phase === 'meld_discard' && currentPlayerIndex === 0;
-  const isWaiting = waitingForPlayers[0];
+  const isWaiting = phase === 'discard_wait' && waitingForPlayers[0];
 
   // 自己回合的可用操作
   const drawnTile = gameState.drawnTile;
@@ -42,7 +43,8 @@ const ActionPanel: React.FC<ActionPanelProps> = ({
   const riichiTiles = myActions.flatMap(a => a.type === 'riichi' && a.tile ? [a.tile] : []);
   const canRiichi = riichiTiles.length > 0;
   const riichiNames = [...new Set(riichiTiles.map(t => getTileShort(t.code)))];
-  const canDiscardNow = isPlayerTurn || isMeldDiscard;
+  const selected = player.hand.find(t=>t.id===selectedTileId) ??
+    (drawnTile?.id===selectedTileId ? drawnTile : undefined);
 
   // 等待响应时的操作
   const waitingActions = isWaiting ? pendingActions[0] : [];
@@ -129,17 +131,12 @@ const ActionPanel: React.FC<ActionPanelProps> = ({
             </button>
           )}
 
-          {canDiscardNow && selectedTileId && (
-            <button className="btn btn-discard" onClick={handleDiscard}>
-              打出{player.hand.find(t => t.id === selectedTileId)?.code
-                ? getTileShort(player.hand.find(t => t.id === selectedTileId)!.code)
-                : (drawnTile?.id === selectedTileId ? getTileShort(drawnTile.code) : '')}
+          <div className="discard-steps">
+            <span className={selected ? '' : 'active-step'}>① {player.isRiichi ? '选摸牌' : '选一张牌'}</span>
+            <button className="btn btn-discard" disabled={!selected} onClick={handleDiscard}>
+              ② 确认打出{selected && ' ' + tileName(selected)}
             </button>
-          )}
-
-          {canDiscardNow && !selectedTileId && (
-            <div className="hint">请选择要打出的牌</div>
-          )}
+          </div>
         </div>
       )}
 

@@ -99,6 +99,7 @@ export function startNewRound(state: GameState, dealerIndex: number, random = Ma
     p.isRiichi = false;
     p.isDoubleRiichi = false;
     p.riichiTurn = -1;
+    p.riichiDiscardId = undefined;
     p.ippatsuAvailable = false;
     p.isFuriten = false;
     p.isRiichiFuriten = false;
@@ -483,6 +484,7 @@ export function applyRiichi(state: GameState, playerIndex: number, discardTileId
   player.isRiichi = true;
   player.isDoubleRiichi = ns.isFirstRound && player.discards.length === 0;
   player.riichiTurn = ns.turnCount;
+  player.riichiDiscardId = discardTileId;
   player.ippatsuAvailable = true;
 
   ns.log.push(`${player.name}立直！`);
@@ -893,6 +895,7 @@ export function resolveAllClaims(state: GameState, claims: ClaimResult[]): GameS
       from.isDoubleRiichi = false;
       from.ippatsuAvailable = false;
       from.riichiTurn = -1;
+      from.riichiDiscardId = undefined;
     }
   }
 

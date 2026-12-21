@@ -1,102 +1,73 @@
-// ============================================================
-// 打牌建议：根据桌面明牌统计，推荐最优弃牌
-// ============================================================
-import type { TileCode, Meld, GameState } from '../types/mahjong';
-import { codeToIdx, idxToCode } from './tiles';
-import { calculateShanten, getTenpaiWaits } from './handAnalyzer';
+import type { GameState, Tile } from '../types/mahjong';
+import { publicView } from '../ai/view';
+import { forbiddenAfterCall } from '../ai/policy';
+import { rankDiscards, ukeire } from '../ai/ukeire';
+import { Shape } from './shape';
+import { getTileShort } from './tiles';
 
-export interface DiscardAdvice {
-  bestCode: TileCode;
-  shanten: number;      // 弃牌后的向听数（0=听牌，-1=和牌）
-  usefulLeft: number;   // 剩余有效牌张数
-}
+export const tileName = (t: Tile) => (t.isAka ? '赤' : '') + getTileShort(t.code);
+export const distance = (n: number) => (n === 0 ? '听牌' : n + ' 向听');
 
-/**
- * 收集桌面所有明牌（各家河牌 + 所有副露牌），用于统计剩余有效牌。
- * 不包含本家手牌（手牌在 getBestDiscard 内部单独处理）。
- */
-export function collectSeenCodes(state: GameState): TileCode[] {
-  const seen: TileCode[] = [];
-  for (const p of state.players) {
-    for (const d of p.discards) seen.push(d.code);
-    for (const m of p.melds) {
-      for (const t of m.tiles) seen.push(t.code);
-    }
+export function getDiscardAdvice(state: GameState) {
+  if (
+    state.currentPlayerIndex !== 0 ||
+    !['player_turn', 'meld_discard'].includes(state.phase) ||
+    state.players[0].isRiichi ||
+    state.availableActions.some((a) => a.type === 'tsumo')
+  )
+    return null;
+
+  // Keep hints consistent across difficulty levels. Only public information is used.
+  const view = publicView(state, 0, state.availableActions);
+  view.level = 'hard';
+  const { self, draw, seen, foes, dora } = view;
+  const tiles = draw ? [...self.hand, draw] : self.hand;
+  const last = self.melds.at(-1);
+  const forbidden = !draw && last ? forbiddenAfterCall(last) : [];
+  const { candidates, strategy } = rankDiscards(view, tiles, self.melds, forbidden);
+  const best = candidates[0];
+  if (!best) return null;
+
+  const lost = (t: Tile) => Number(!!t.isAka) + dora.filter((c) => c === t.code).length;
+  const loss = lost(best.tile);
+  const threats = foes.filter((p) => p.riichi || (view.remaining < 20 && p.open >= 2));
+  function describe(option: typeof best) {
+    // The CPU skips ukeire for slower defensive choices. The player still needs the real count.
+    const remaining = tiles.filter((t) => t.id !== option.tile.id).map((t) => t.code);
+    const { draws, outs } = ukeire(new Shape(remaining, self.melds.length), seen, option.shanten);
+    const safety = !threats.length
+      ? '暂无立直或晚巡多副露对手'
+      : !option.risk
+        ? '对当前威胁家均为现物'
+        : option.risk < 35
+          ? '估计风险较低'
+          : option.risk < 70
+            ? '估计风险中等'
+            : '估计风险较高';
+    return {
+      ...option,
+      outs,
+      safety,
+      loss: lost(option.tile),
+      effective: draws.map((code) => ({ code, visible: seen[code], left: 4 - seen[code] })),
+    };
   }
-  return seen;
+  const pick = describe(best);
+  const other = loss ? candidates.find((c) => lost(c.tile) < loss) : candidates[1];
+  const alternative = other && describe(other);
+  const reason = !alternative
+    ? '当前可选的舍牌中综合得分最高'
+    : pick.shanten < alternative.shanten
+      ? '优先缩短到听牌的距离'
+      : pick.risk < alternative.risk && (strategy === 'FULL_FOLD' || strategy === 'DEFEND')
+        ? '优先降低放铳风险'
+        : pick.outs > alternative.outs && pick.shanten === alternative.shanten
+          ? '同向听时有更多有效进张'
+          : pick.bonus > alternative.bonus
+            ? '保留更多宝牌'
+            : pick.risk < alternative.risk
+              ? '这张牌的估计风险更低'
+              : '综合考虑进张、后续改良和手牌价值';
+  return { pick, alternative, reason, visible: seen[pick.tile.code], threats: threats.length };
 }
-
-/**
- * 给定当前手牌（含摸牌，共13或14张），返回最优弃牌建议。
- * @param handCodes  当前所有手牌（包含摸到的牌）
- * @param melds      本家已有的副露
- * @param seenCodes  桌面明牌（collectSeenCodes 的结果，不含本家手牌）
- */
-export function getBestDiscard(
-  handCodes: TileCode[],
-  melds: Meld[],
-  seenCodes: TileCode[],
-): DiscardAdvice | null {
-  if (handCodes.length === 0) return null;
-
-  // 基础剩余张数（只扣除桌面明牌）
-  const baseRem = new Array(34).fill(4);
-  for (const c of seenCodes) {
-    const i = codeToIdx(c);
-    if (i >= 0) baseRem[i] = Math.max(0, baseRem[i] - 1);
-  }
-
-  let bestCode: TileCode = handCodes[0];
-  let bestScore = -Infinity;
-  let bestShanten = 8;
-  let bestUseful = 0;
-
-  const tried = new Set<TileCode>();
-
-  for (const code of handCodes) {
-    if (tried.has(code)) continue;
-    tried.add(code);
-
-    // 弃掉第一张该code，得到13张（或更少）手牌
-    const idx = handCodes.indexOf(code);
-    const hand13 = [...handCodes.slice(0, idx), ...handCodes.slice(idx + 1)];
-    const shanten = calculateShanten(hand13, melds);
-
-    // 在基础剩余中再扣除手牌（得到"真正在牌山里的剩余"）
-    const rem = [...baseRem];
-    for (const c of hand13) {
-      const i = codeToIdx(c);
-      if (i >= 0) rem[i] = Math.max(0, rem[i] - 1);
-    }
-
-    let useful = 0;
-    if (shanten <= 0) {
-      // 听牌或已和：统计等待牌的剩余张数
-      const waits = getTenpaiWaits(hand13, melds);
-      for (const w of waits) {
-        useful += rem[codeToIdx(w)] ?? 0;
-      }
-    } else {
-      // 未听牌：统计能降低向听数的有效牌张数
-      for (let i = 0; i < 34; i++) {
-        if (rem[i] === 0) continue;
-        const addCode = idxToCode(i);
-        const test = [...hand13, addCode];
-        if (calculateShanten(test, melds) < shanten) {
-          useful += rem[i];
-        }
-      }
-    }
-
-    // 向听数更低 >> 有效牌更多
-    const score = -shanten * 10000 + useful;
-    if (score > bestScore) {
-      bestScore = score;
-      bestCode = code;
-      bestShanten = shanten;
-      bestUseful = useful;
-    }
-  }
-
-  return { bestCode, shanten: bestShanten, usefulLeft: bestUseful };
-}
+export type Advice = NonNullable<ReturnType<typeof getDiscardAdvice>>;
