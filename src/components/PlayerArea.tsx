@@ -27,10 +27,10 @@ const PlayerArea: React.FC<PlayerAreaProps> = ({
 
   const hand13 = player.hand.map(t => t.code);
   const shanten = player.hand.length > 0
-    ? calculateShanten(hand13, player.melds.length)
+    ? calculateShanten(hand13, player.melds)
     : 8;
 
-  const waits = shanten === 0 ? getTenpaiWaits(hand13, player.melds.length) : [];
+  const waits = shanten === 0 ? getTenpaiWaits(hand13, player.melds) : [];
 
   const drawnTile = isCurrentTurn && gameState.currentPlayerIndex === player.id
     ? gameState.drawnTile

@@ -5,14 +5,14 @@ import type {
   GameState, PlayerState, Tile, TileCode,
   ActionOption, Wind, WinResult, WinType
 } from '../types/mahjong';
-import { createTile, getDoraFromIndicator, getTileShort, sortTiles } from './tiles';
+import { createTile, getTileShort, sortTiles } from './tiles';
 import { createFullWall, shuffleWall, dealTiles, drawFromWall, drawFromDeadWall, revealNewDora, getUraDoraIndicators } from './wall';
 import {
   calculateShanten, isWinningHand, getTenpaiWaits,
   getChiCombinations, canPon, canMinkan, getAnkanOptions, getKakanOptions
 } from './handAnalyzer';
-import { detectYaku } from './yakuDetector';
-import { calculateFu, calculateScore, calculatePayments, setDealerIndex } from './scorer';
+import { getYakuOptions } from './yakuDetector';
+import { computeWinResult } from './scorer';
 
 export const WINDS: Wind[] = ['east', 'south', 'west', 'north'];
 
@@ -20,10 +20,10 @@ export const WINDS: Wind[] = ['east', 'south', 'west', 'north'];
 
 export function createInitialState(): GameState {
   const players: PlayerState[] = [
-    { id: 0, name: '玩家', isHuman: true, hand: [], melds: [], discards: [], score: 25000, wind: 'east', isRiichi: false, isDoubleRiichi: false, riichiTurn: -1, ippatsuAvailable: false, isFuriten: false, isTempFuriten: false, furitenTiles: [] },
-    { id: 1, name: 'CPU-1（初级）', isHuman: false, difficulty: 'easy', hand: [], melds: [], discards: [], score: 25000, wind: 'south', isRiichi: false, isDoubleRiichi: false, riichiTurn: -1, ippatsuAvailable: false, isFuriten: false, isTempFuriten: false, furitenTiles: [] },
-    { id: 2, name: 'CPU-2（中级）', isHuman: false, difficulty: 'medium', hand: [], melds: [], discards: [], score: 25000, wind: 'west', isRiichi: false, isDoubleRiichi: false, riichiTurn: -1, ippatsuAvailable: false, isFuriten: false, isTempFuriten: false, furitenTiles: [] },
-    { id: 3, name: 'CPU-3（高级）', isHuman: false, difficulty: 'hard', hand: [], melds: [], discards: [], score: 25000, wind: 'north', isRiichi: false, isDoubleRiichi: false, riichiTurn: -1, ippatsuAvailable: false, isFuriten: false, isTempFuriten: false, furitenTiles: [] },
+    { id: 0, name: '玩家', isHuman: true, hand: [], melds: [], discards: [], score: 25000, wind: 'east', isRiichi: false, isDoubleRiichi: false, riichiTurn: -1, ippatsuAvailable: false, isFuriten: false, isRiichiFuriten: false, isTempFuriten: false, furitenTiles: [] },
+    { id: 1, name: 'CPU-1（初级）', isHuman: false, difficulty: 'easy', hand: [], melds: [], discards: [], score: 25000, wind: 'south', isRiichi: false, isDoubleRiichi: false, riichiTurn: -1, ippatsuAvailable: false, isFuriten: false, isRiichiFuriten: false, isTempFuriten: false, furitenTiles: [] },
+    { id: 2, name: 'CPU-2（中级）', isHuman: false, difficulty: 'medium', hand: [], melds: [], discards: [], score: 25000, wind: 'west', isRiichi: false, isDoubleRiichi: false, riichiTurn: -1, ippatsuAvailable: false, isFuriten: false, isRiichiFuriten: false, isTempFuriten: false, furitenTiles: [] },
+    { id: 3, name: 'CPU-3（高级）', isHuman: false, difficulty: 'hard', hand: [], melds: [], discards: [], score: 25000, wind: 'north', isRiichi: false, isDoubleRiichi: false, riichiTurn: -1, ippatsuAvailable: false, isFuriten: false, isRiichiFuriten: false, isTempFuriten: false, furitenTiles: [] },
   ];
 
   return {
@@ -58,7 +58,7 @@ export function createInitialState(): GameState {
 
 // ─── 开局 ────────────────────────────────────────────────────
 
-export function startNewGame(state: GameState, _difficulty: { easy: number; medium: number; hard: number }): GameState {
+export function startNewGame(state: GameState): GameState {
   const ns = structuredClone(state);
 
   // 重置玩家名称（根据难度）
@@ -90,6 +90,7 @@ export function startNewRound(state: GameState, dealerIndex: number): GameState 
     p.riichiTurn = -1;
     p.ippatsuAvailable = false;
     p.isFuriten = false;
+    p.isRiichiFuriten = false;
     p.isTempFuriten = false;
     p.furitenTiles = [];
   }
@@ -149,13 +150,12 @@ export function getRiichiDiscards(state: GameState, playerIndex: number): Tile[]
 
   const tiles = [...p.hand, state.drawnTile];
   const codes = tiles.map(t => t.code);
-  if (calculateShanten(codes, p.melds.length) !== 0) return [];
+  if (calculateShanten(codes, p.melds.length) > 0) return [];
   const legal = new Set<TileCode>();
   for (const code of new Set(codes)) {
     const remaining = [...codes];
     remaining.splice(remaining.indexOf(code), 1);
-    if (getTenpaiWaits(remaining, p.melds.length).some(wait =>
-      !p.melds.some(m => m.tiles[0].code === wait))) legal.add(code);
+    if (getTenpaiWaits(remaining, p.melds).length) legal.add(code);
   }
   return tiles.filter(t => legal.has(t.code));
 }
@@ -168,8 +168,9 @@ function canAnkan(state: GameState, playerIndex: number, code: TileCode): boolea
   if (!p.isRiichi) return true;
   if (state.drawnTile.code !== code) return false;
   const hand = p.hand.map(t => t.code);
-  const before = getTenpaiWaits(hand, p.melds.length);
-  const after = getTenpaiWaits(hand.filter(c => c !== code), p.melds.length + 1);
+  const before = getTenpaiWaits(hand, p.melds);
+  const kan = { type: 'ankan' as const, tiles: [...p.hand, state.drawnTile].filter(t => t.code === code) };
+  const after = getTenpaiWaits(hand.filter(c => c !== code), [...p.melds, kan]);
   return before.length > 0 && !before.includes(code) && before.length === after.length &&
     before.every((wait, i) => wait === after[i]);
 }
@@ -220,33 +221,63 @@ export function getAvailableActionsForTurn(state: GameState, playerIndex: number
 
 // ─── 检查是否可以和牌 ─────────────────────────────────────────
 
+function discardedWaits(player: PlayerState, hand: TileCode[]): TileCode[] {
+  const river = new Set(player.discards.map(t => t.code));
+  return getTenpaiWaits(hand, player.melds).filter(c => river.has(c));
+}
+
+function refreshFuriten(player: PlayerState) {
+  player.furitenTiles = discardedWaits(player, player.hand.map(t => t.code));
+  player.isFuriten = player.isRiichiFuriten || player.furitenTiles.length > 0;
+}
+
+function markMissedWins(state: GameState) {
+  const tile = state.lastDiscard;
+  if (!tile) return;
+  for (const p of state.players) {
+    if (p.id === state.lastDiscardPlayer) continue;
+    // 即使无役，见逃完整和牌形也会同巡振听。
+    if (!isWinningHand(p.hand.map(t => t.code), tile.code, p.melds)) continue;
+    if (p.isRiichi) {
+      p.isRiichiFuriten = true;
+      p.isFuriten = true;
+    } else {
+      p.isTempFuriten = true;
+    }
+  }
+}
+
 export function canWin(
   hand14Codes: TileCode[],
   player: PlayerState,
   roundWind: Wind,
   winType: WinType,
   state: GameState,
-  _loserIndex?: number
+  loserIndex?: number
 ): boolean {
+  return winOptions(hand14Codes, player, roundWind, winType, state, loserIndex).length > 0;
+}
+
+function winOptions(
+  hand14Codes: TileCode[], player: PlayerState, roundWind: Wind,
+  winType: WinType, state: GameState, loserIndex?: number
+) {
   const winTile = hand14Codes[hand14Codes.length - 1];
   const hand13Codes = hand14Codes.slice(0, -1);
 
-  if (!isWinningHand(hand13Codes, winTile, player.melds.length)) return false;
+  if (!isWinningHand(hand13Codes, winTile, player.melds)) return [];
 
   // 振听检查（荣和时）
   if (winType === 'ron') {
-    if (player.isFuriten || player.isTempFuriten) return false;
-    if (player.furitenTiles.includes(winTile)) return false;
-    if (player.isRiichi && player.furitenTiles.some(c =>
-      getTenpaiWaits(hand13Codes, player.melds.length).includes(c)
-    )) return false;
+    if (loserIndex === player.id || player.isRiichiFuriten || player.isTempFuriten ||
+        discardedWaits(player, hand13Codes).length) return [];
   }
 
   // 役种检查
-  const isHaitei = state.wall.length === 0;
+  const isHaitei = state.wall.length === 0 && !state.isKanDraw;
   const isFirstDraw = state.isFirstRound && winType === 'tsumo' && player.discards.length === 0;
 
-  const yaku = detectYaku({
+  return getYakuOptions({
     hand13: hand13Codes,
     winTile,
     melds: player.melds,
@@ -259,8 +290,6 @@ export function canWin(
     isRinshan: state.isKanDraw && winType === 'tsumo',
     turnCount: state.turnCount,
   });
-
-  return yaku.length > 0;
 }
 
 // ─── 打牌 ────────────────────────────────────────────────────
@@ -272,7 +301,7 @@ export function applyDiscard(state: GameState, playerIndex: number, tileId: stri
   return discard(state, playerIndex, tileId);
 }
 
-function discard(state: GameState, playerIndex: number, tileId: string): GameState {
+function discard(state: GameState, playerIndex: number, tileId: string, declaringRiichi = false): GameState {
   const ns = structuredClone(state);
   const player = ns.players[playerIndex];
 
@@ -301,21 +330,17 @@ function discard(state: GameState, playerIndex: number, tileId: string): GameSta
   player.discards.push(tile);
   ns.lastDiscard = tile;
   ns.lastDiscardPlayer = playerIndex;
-  ns.isFirstRound = false;
+  if (ns.players.every(p => p.discards.length > 0)) ns.isFirstRound = false;
+  if (!declaringRiichi) player.ippatsuAvailable = false;
   ns.isKanDraw = false;
 
-  // 更新振听：把手牌里的等待牌检查（等待牌和自己打出的牌重合则振听）
-  const hand13 = player.hand.map(t => t.code);
-  const waits = getTenpaiWaits(hand13, player.melds.length);
-  if (waits.includes(tile.code)) {
-    player.furitenTiles.push(tile.code);
-    player.isFuriten = true;
-  }
+  refreshFuriten(player);
 
   // 检查四风连打（第一巡所有人都打了同一种风牌）
-  // 简化：如果4人都打出了同一种风牌则中断
+  // 已发生副露时不中断
   const firstDiscards = ns.players.map(p => p.discards[0]?.code);
-  if (firstDiscards.every(c => c !== undefined && c >= 41 && c <= 44 && c === firstDiscards[0])) {
+  if (ns.players.every(p => !p.melds.length && p.discards.length === 1) &&
+      firstDiscards.every(c => c !== undefined && c >= 41 && c <= 44 && c === firstDiscards[0])) {
     ns.phase = 'ryuukyoku';
     ns.ryuukyokuResult = {
       type: 'suufuurenda',
@@ -325,18 +350,9 @@ function discard(state: GameState, playerIndex: number, tileId: string): GameSta
     return ns;
   }
 
-  // 重置一发状态（其他玩家打牌导致一发失效）
-  for (let i = 0; i < 4; i++) {
-    if (i !== playerIndex) {
-      ns.players[i].ippatsuAvailable = false;
-    }
-  }
-
   // 检查其他玩家的操作（荣和/碰/杠/吃）
   ns.pendingActions = [[], [], [], []];
   ns.waitingForPlayers = [false, false, false, false];
-
-  let hasRon = false;
 
   for (let i = 0; i < 4; i++) {
     if (i === playerIndex) continue;
@@ -345,26 +361,23 @@ function discard(state: GameState, playerIndex: number, tileId: string): GameSta
     const actions: ActionOption[] = [];
 
     // 荣和检查
-    if (!p.isRiichi || getTenpaiWaits(hand13i, p.melds.length).includes(tile.code)) {
-      if (canWin([...hand13i, tile.code], p, ns.roundWind, 'ron', ns, playerIndex)) {
-        actions.push({ type: 'ron', tile });
-        hasRon = true;
-      }
+    if (canWin([...hand13i, tile.code], p, ns.roundWind, 'ron', ns, playerIndex)) {
+      actions.push({ type: 'ron', tile });
     }
 
     // 只有非立直状态才能吃碰杠
-    if (!p.isRiichi && !hasRon) {
+    if (!p.isRiichi && ns.wall.length > 0) {
       // 碰
       if (canPon(hand13i, tile.code)) {
         actions.push({ type: 'pon', tile });
       }
 
       // 明杠
-      if (canMinkan(hand13i, tile.code)) {
+      if (ns.kanDrawsLeft > 0 && canMinkan(hand13i, tile.code)) {
         actions.push({ type: 'minkan', tile });
       }
 
-      // 吃（只有上家可以吃）
+      // 吃（只能吃上家打出的牌）
       if (i === (playerIndex + 1) % 4) {
         const chiCombos = getChiCombinations(hand13i, tile.code);
         if (chiCombos.length > 0) {
@@ -391,6 +404,7 @@ function discard(state: GameState, playerIndex: number, tileId: string): GameSta
     ns.availableActions = [];
   } else {
     // 无人响应，直接下家摸牌
+    markMissedWins(ns);
     return advanceToNextPlayer(ns, playerIndex);
   }
 
@@ -437,13 +451,6 @@ export function advanceToNextPlayer(state: GameState, fromPlayerIndex: number): 
     }
   }
 
-  // 一发检查：立直后下一个自己的摸牌
-  const nextPlayer = ns.players[nextIdx];
-  if (nextPlayer.isRiichi && nextPlayer.ippatsuAvailable) {
-    // 只要轮到自己摸牌就保持一发有效
-    // 其他玩家副露时一发失效（在副露时处理）
-  }
-
   ns.phase = 'player_turn';
   ns.availableActions = getAvailableActionsForTurn(ns, nextIdx);
 
@@ -463,17 +470,23 @@ export function applyRiichi(state: GameState, playerIndex: number, discardTileId
 
   // 标记立直状态
   player.isRiichi = true;
-  player.isDoubleRiichi = ns.turnCount === 0;
+  player.isDoubleRiichi = ns.isFirstRound && player.discards.length === 0;
   player.riichiTurn = ns.turnCount;
   player.ippatsuAvailable = true;
 
   ns.log.push(`${player.name}立直！`);
 
   // 打出立直声明牌
-  return discard(ns, playerIndex, discardTileId);
+  return discard(ns, playerIndex, discardTileId, true);
 }
 
 // ─── 碰牌 ────────────────────────────────────────────────────
+
+function interruptFirstTurn(state: GameState, caller: PlayerState) {
+  state.isFirstRound = false;
+  caller.isTempFuriten = false;
+  for (const p of state.players) p.ippatsuAvailable = false;
+}
 
 export function applyPon(state: GameState, playerIndex: number, fromPlayerIndex: number): GameState {
   const ns = structuredClone(state);
@@ -500,8 +513,7 @@ export function applyPon(state: GameState, playerIndex: number, fromPlayerIndex:
     calledFrom: relativeFrom,
   });
 
-  // 一发失效
-  for (const p of ns.players) p.ippatsuAvailable = false;
+  interruptFirstTurn(ns, player);
 
   ns.phase = 'meld_discard';
   ns.currentPlayerIndex = playerIndex;
@@ -543,8 +555,7 @@ export function applyChi(state: GameState, playerIndex: number, combo: TileCode[
     calledFrom: 3, // 上家
   });
 
-  // 一发失效
-  for (const p of ns.players) p.ippatsuAvailable = false;
+  interruptFirstTurn(ns, player);
 
   ns.phase = 'meld_discard';
   ns.currentPlayerIndex = playerIndex;
@@ -559,6 +570,29 @@ export function applyChi(state: GameState, playerIndex: number, combo: TileCode[
 
 // ─── 杠牌 ────────────────────────────────────────────────────
 
+// 仅在无人抢杠后完成杠。三种杠共用翻宝牌、补王牌和一发失效逻辑。
+function finishKan(ns: GameState, playerIndex: number): GameState {
+  const player = ns.players[playerIndex];
+  const used = 4 - ns.kanDrawsLeft;
+  const kanDraw = drawFromDeadWall(ns.deadWall, used);
+  if (!kanDraw || !ns.wall.length) throw new Error('没有可用的岭上牌');
+  interruptFirstTurn(ns, player);
+  refreshFuriten(player);
+  ns.chankanTile = undefined;
+  ns.pendingActions = [[], [], [], []];
+  ns.waitingForPlayers = [false, false, false, false];
+  const newDora = revealNewDora(ns.deadWall, ns.doraIndicators.length);
+  if (newDora) ns.doraIndicators.push(newDora);
+  ns.drawnTile = kanDraw.tile;
+  ns.deadWall[13 - used] = ns.wall.pop()!;
+  ns.kanDrawsLeft--;
+  ns.isKanDraw = true;
+  ns.phase = 'player_turn';
+  ns.currentPlayerIndex = playerIndex;
+  ns.availableActions = getAvailableActionsForTurn(ns, playerIndex);
+  return ns;
+}
+
 export function applyAnkan(state: GameState, playerIndex: number, tileCode: TileCode): GameState {
   if (!canAnkan(state, playerIndex, tileCode)) return state;
   const ns = structuredClone(state);
@@ -572,26 +606,13 @@ export function applyAnkan(state: GameState, playerIndex: number, tileCode: Tile
 
   player.melds.push({ type: 'ankan', tiles: kanTiles, calledFrom: 0 });
 
-  // 翻新宝牌
-  const newDora = revealNewDora(ns.deadWall, ns.doraIndicators.length);
-  if (newDora) ns.doraIndicators.push(newDora);
-
-  // 岭上摸牌
-  const kanDraw = drawFromDeadWall(ns.deadWall, 4 - ns.kanDrawsLeft);
-  if (kanDraw) {
-    ns.drawnTile = kanDraw.tile;
-    ns.kanDrawsLeft--;
-    ns.isKanDraw = true;
-  }
-
-  ns.phase = 'player_turn';
-  ns.availableActions = getAvailableActionsForTurn(ns, playerIndex);
   ns.log.push(`${player.name}暗杠${getTileShort(tileCode)}`);
 
-  return ns;
+  return finishKan(ns, playerIndex);
 }
 
 export function applyMinkan(state: GameState, playerIndex: number, fromPlayerIndex: number): GameState {
+  if (!state.wall.length || state.kanDrawsLeft <= 0 || state.players[playerIndex].isRiichi) return state;
   const ns = structuredClone(state);
   const player = ns.players[playerIndex];
   const tile = ns.lastDiscard!;
@@ -607,27 +628,9 @@ export function applyMinkan(state: GameState, playerIndex: number, fromPlayerInd
   const relativeFrom = ((fromPlayerIndex - playerIndex + 4) % 4) as 1 | 2 | 3;
   player.melds.push({ type: 'minkan', tiles: [tile, ...hand3], calledTile: tile, calledFrom: relativeFrom });
 
-  // 翻新宝牌
-  const newDora = revealNewDora(ns.deadWall, ns.doraIndicators.length);
-  if (newDora) ns.doraIndicators.push(newDora);
-
-  // 岭上摸牌
-  const kanDraw = drawFromDeadWall(ns.deadWall, 4 - ns.kanDrawsLeft);
-  if (kanDraw) {
-    ns.drawnTile = kanDraw.tile;
-    ns.kanDrawsLeft--;
-    ns.isKanDraw = true;
-  }
-
-  // 一发失效
-  for (const p of ns.players) p.ippatsuAvailable = false;
-
-  ns.phase = 'player_turn';
-  ns.currentPlayerIndex = playerIndex;
-  ns.availableActions = getAvailableActionsForTurn(ns, playerIndex);
   ns.log.push(`${player.name}明杠${getTileShort(tile.code)}`);
 
-  return ns;
+  return finishKan(ns, playerIndex);
 }
 
 export function applyKakan(state: GameState, playerIndex: number, tileCode: TileCode): GameState {
@@ -680,25 +683,9 @@ export function applyKakan(state: GameState, playerIndex: number, tileCode: Tile
     return ns;
   }
 
-  ns.chankanTile = undefined;
-
-  // 翻新宝牌
-  const newDora = revealNewDora(ns.deadWall, ns.doraIndicators.length);
-  if (newDora) ns.doraIndicators.push(newDora);
-
-  // 岭上摸牌
-  const kanDraw = drawFromDeadWall(ns.deadWall, 4 - ns.kanDrawsLeft);
-  if (kanDraw) {
-    ns.drawnTile = kanDraw.tile;
-    ns.kanDrawsLeft--;
-    ns.isKanDraw = true;
-  }
-
-  ns.phase = 'player_turn';
-  ns.availableActions = getAvailableActionsForTurn(ns, playerIndex);
   ns.log.push(`${player.name}加杠${getTileShort(tileCode)}`);
 
-  return ns;
+  return finishKan(ns, playerIndex);
 }
 
 // ─── 和牌 ────────────────────────────────────────────────────
@@ -712,56 +699,30 @@ export function applyWin(
   const ns = structuredClone(state);
   const winner = ns.players[winnerIndex];
   const hand13 = winner.hand.map(t => t.code);
-  const winTile = winType === 'tsumo' ? ns.drawnTile! : ns.lastDiscard!;
+  const winTile = winType === 'tsumo' ? ns.drawnTile : ns.lastDiscard;
 
-  const isFirstDraw = ns.isFirstRound && winType === 'tsumo' && winner.discards.length === 0;
+  if (!winTile || (winType === 'ron' && loserIndex === undefined)) return state;
+  const options = winOptions([...hand13, winTile.code], winner, ns.roundWind, winType, ns, loserIndex);
+  if (!options.length) return state;
 
   // 统计宝牌/里宝牌（立直时翻里宝牌）
-  let uraDoraIndicators = ns.uraDoraIndicators;
-  if (winner.isRiichi) {
-    const riichiCount = ns.players.filter(p => p.isRiichi).length;
-    uraDoraIndicators = getUraDoraIndicators(ns.deadWall, riichiCount);
-  }
+  const uraDoraIndicators = winner.isRiichi
+    ? getUraDoraIndicators(ns.deadWall, ns.doraIndicators.length) : [];
 
-  // 检测役种
-  const yakuList = detectYaku({
-    hand13,
-    winTile: winTile.code,
-    melds: winner.melds,
-    player: winner,
-    roundWind: ns.roundWind,
-    winType,
-    isFirstDraw,
-    isChankan: ns.chankanTile?.code === winTile.code,
-    isHaitei: ns.wall.length === 0,
-    isRinshan: ns.isKanDraw && winType === 'tsumo',
-    turnCount: ns.turnCount,
-  });
-
-  // 计算宝牌
-  const allTileCodes = [...hand13, winTile.code, ...winner.melds.flatMap(m => m.tiles.map(t => t.code))];
-  const doraCodes = ns.doraIndicators.map(t => getDoraFromIndicator(t.code));
-  const uraDoraCodes = uraDoraIndicators.map(t => getDoraFromIndicator(t.code));
-
-  // 赤宝牌
-  const allTiles = [...winner.hand, winTile, ...winner.melds.flatMap(m => m.tiles)];
-  const akaDora = allTiles.filter(t => t.isAka).length;
-  const doraCount = allTileCodes.filter(c => doraCodes.includes(c)).length + akaDora;
-  const uraDoraCount = winner.isRiichi ? allTileCodes.filter(c => uraDoraCodes.includes(c)).length : 0;
-
-  // 计算番符
-  const fuResult = calculateFu(hand13, winTile.code, winner.melds, winner, ns.roundWind, winType, yakuList);
-  const fu = fuResult.fu;
-
-  let han = yakuList.reduce((s, y) => {
-    if (y.isYakuman) return s + 13 * y.yakumanMultiplier;
-    return s + y.han;
-  }, 0) + doraCount + uraDoraCount;
-
-  const isDealer = winner.wind === 'east';
-  setDealerIndex(ns.players.findIndex(p => p.wind === 'east'));
-  const scoreInfo = calculateScore(han, fu, isDealer);
-  const payments = calculatePayments(scoreInfo, winType, winnerIndex, loserIndex, isDealer, ns.honba, ns.riichiSticks);
+  const tiles = [...winner.hand, winTile, ...winner.melds.flatMap(m => m.tiles)];
+  const candidates = options.map(option => ({
+    yakuList: option.yakuList,
+    ...computeWinResult({
+      hand13, winTile: winTile.code, melds: winner.melds, player: winner,
+      roundWind: ns.roundWind, winType, loserIndex,
+      dealerIndex: ns.players.findIndex(p => p.wind === 'east'),
+      honba: ns.honba, riichiSticks: ns.riichiSticks,
+      doraIndicators: ns.doraIndicators, uraDoraIndicators, ...option,
+      allTiles: tiles.map(t => t.code), akaDora: tiles.filter(t => t.isAka).length,
+    }),
+  }));
+  candidates.sort((a, b) => b.payments[winnerIndex] - a.payments[winnerIndex] || b.han - a.han || b.fu - a.fu);
+  const { yakuList, han, fu, scoreInfo, payments, doraCount, uraDoraCount } = candidates[0];
 
   // 应用点数变化
   for (let i = 0; i < 4; i++) {
@@ -809,7 +770,7 @@ function handleRyuukyoku(state: GameState): GameState {
   for (let i = 0; i < 4; i++) {
     const p = ns.players[i];
     const hand13 = p.hand.map(t => t.code);
-    if (getTenpaiWaits(hand13, p.melds.length).length > 0) {
+    if (getTenpaiWaits(hand13, p.melds).length > 0) {
       tenpaiPlayers.push(i);
     }
   }
@@ -842,7 +803,6 @@ function handleRyuukyoku(state: GameState): GameState {
   };
 
   ns.phase = 'ryuukyoku';
-  ns.honba++; // 无论庄家是否听牌都加本场（简化规则，标准为庄家听牌才连庄）
 
   ns.log.push(`荒牌流局！听牌：${tenpaiPlayers.map(i => ns.players[i].name).join('、') || '无'}`);
 
@@ -862,14 +822,15 @@ export function proceedToNextRound(state: GameState): GameState {
   let nextRound = ns.roundNumber;
   let nextRoundWind = ns.roundWind;
 
-  if (dealerWon || (ns.ryuukyokuResult && dealerTenpai)) {
+  const abortive = ns.ryuukyokuResult && ns.ryuukyokuResult.type !== 'exhaustive';
+  if (dealerWon || dealerTenpai || abortive) {
     // 连庄
     nextDealerIndex = currentDealerIndex;
     ns.honba++;
   } else {
     // 轮庄
     nextDealerIndex = (currentDealerIndex + 1) % 4;
-    ns.honba = 0;
+    ns.honba = ns.ryuukyokuResult ? ns.honba + 1 : 0;
     nextRound++;
 
     if (nextRound > 4) {
@@ -906,10 +867,23 @@ export function resolveAllClaims(state: GameState, claims: ClaimResult[]): GameS
   const ns = structuredClone(state);
 
   // 优先级：荣和 > 碰/杠 > 吃
-  // 多人荣和：三家和（特殊规则，这里取第一个）
+  // 两家荣和采用头跳，三家荣和流局。
   const ronClaims = claims.filter(c => c.type === 'ron');
   const ponClaims = claims.filter(c => c.type === 'pon' || c.type === 'minkan');
   const chiClaims = claims.filter(c => c.type === 'chi');
+
+  // 声明牌被荣和时立直不成立，只退回本次预扣的供托。
+  if (ronClaims.length && ns.lastDiscardPlayer !== undefined) {
+    const from = ns.players[ns.lastDiscardPlayer];
+    if (from.isRiichi && from.riichiTurn === ns.turnCount) {
+      from.score += 1000;
+      ns.riichiSticks--;
+      from.isRiichi = false;
+      from.isDoubleRiichi = false;
+      from.ippatsuAvailable = false;
+      from.riichiTurn = -1;
+    }
+  }
 
   if (ronClaims.length >= 3) {
     // 三家和：中断
@@ -919,10 +893,14 @@ export function resolveAllClaims(state: GameState, claims: ClaimResult[]): GameS
   }
 
   if (ronClaims.length > 0) {
-    // 取第一个荣和（或最近上家的）
-    const ronWinner = ronClaims[0];
+    const from = ns.lastDiscardPlayer!;
+    const distance = (c: ClaimResult) => (c.playerIndex - from + 4) % 4;
+    const ronWinner = ronClaims.sort((a, b) => distance(a) - distance(b))[0];
     return applyWin(ns, ronWinner.playerIndex, 'ron', ns.lastDiscardPlayer);
   }
+
+  markMissedWins(ns);
+  if (ns.chankanTile) return finishKan(ns, ns.lastDiscardPlayer!);
 
   if (ponClaims.length > 0) {
     const claim = ponClaims[0];

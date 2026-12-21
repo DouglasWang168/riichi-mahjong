@@ -3,9 +3,9 @@
 // ============================================================
 import type { TileCode, Meld, PlayerState, YakuResult, WinType, Wind, MentsuBlock } from '../types/mahjong';
 import {
-  isTerminalOrHonor, isDragon, isWind, windToCode, getDoraFromIndicator
+  isTerminalOrHonor, isDragon, isWind, windToCode, countDoraCodes
 } from './tiles';
-import { getAllDecompositions, getWaitType, isChiitoitsu } from './handAnalyzer';
+import { getWinningDecompositions, getWaitType, type DecompState } from './handAnalyzer';
 
 // ─── 符数计算 ─────────────────────────────────────────────────
 
@@ -21,12 +21,13 @@ export function calculateFu(
   player: PlayerState,
   roundWind: Wind,
   winType: WinType,
-  yakuList: YakuResult[]
+  yakuList: YakuResult[],
+  selected?: DecompState
 ): FuResult {
   const hand14 = [...hand13, winTile];
 
   // 七对子固定25符
-  if (isChiitoitsu(hand14)) {
+  if (yakuList.some(y => y.name === 'chiitoitsu')) {
     return { fu: 25, detail: ['七对子固定25符'] };
   }
 
@@ -36,30 +37,18 @@ export function calculateFu(
     return { fu: 20, detail: ['平和自摸20符'] };
   }
 
-  const decomps = getAllDecompositions(hand14, melds);
+  const decomps = selected ? [selected] : getWinningDecompositions(hand14, melds, winTile, winType);
   if (decomps.length === 0) return { fu: 30, detail: ['基本符30'] };
 
-  // 选择符数最高的分解（实际应选最高番的，但通常一致）
   let best = 0;
   let bestDetail: string[] = [];
 
   for (const decomp of decomps) {
-    const detail: string[] = [];
-    let fu = 0;
-
-    // 基本符
-    const isOpen = melds.length > 0;
-    if (!isOpen) {
-      // 门清荣和+10（平和除外由上面处理）
-      fu += 30;
-      detail.push('基本符30');
-      if (winType === 'ron') {
-        fu += 10;
-        detail.push('门清荣和+10');
-      }
-    } else {
-      fu += 20;
-      detail.push('副露基本符20');
+    const detail = ['基本符20'];
+    let fu = 20;
+    if (winType === 'ron' && melds.every(m => m.type === 'ankan')) {
+      fu += 10;
+      detail.push('门清荣和+10');
     }
 
     // 摸和+2
@@ -93,7 +82,7 @@ export function calculateFu(
     }
 
     // 取整到10的倍数（向上取整）
-    fu = Math.ceil(fu / 10) * 10;
+    fu = Math.max(30, Math.ceil(fu / 10) * 10);
 
     if (fu > best) {
       best = fu;
@@ -125,12 +114,13 @@ function getMentsuFu(m: MentsuBlock): number {
 // ─── 点数计算 ─────────────────────────────────────────────────
 
 export interface ScoreInfo {
+  ron: number;
   baseScore: number;
   han: number;
   fu: number;
   isMangan: boolean;
   scoreLabel: string;
-  dealerWin: number;   // 庄家荣和或庄家自摸总收入
+  dealerWin: number;   // 庄家荣和收入
   nonDealerRon: number; // 非庄家荣和总收入
   nonDealerTsumoDealer: number;  // 非庄家自摸时庄家支付
   nonDealerTsumoNonDealer: number; // 非庄家自摸时子家各支付
@@ -140,99 +130,34 @@ function roundUp100(n: number): number {
   return Math.ceil(n / 100) * 100;
 }
 
-export function calculateScore(han: number, fu: number, _isDealer: boolean): ScoreInfo {
-  // 役满检查
-  if (han >= 13) {
-    const multiplier = han >= 26 ? 2 : 1;
-    const base = 8000 * multiplier;
-    return {
-      baseScore: base,
-      han, fu,
-      isMangan: true,
-      scoreLabel: multiplier === 2 ? '双役满' : '役满',
-      dealerWin: base * 6,
-      nonDealerRon: base * 4,
-      nonDealerTsumoDealer: base * 2,
-      nonDealerTsumoNonDealer: base,
-    };
-  }
-
-  // 基本点数
-  const basicPoints = fu * Math.pow(2, han + 2);
-
-  // 判断是否满贯
-  let isMangan = false;
-  let scoreLabel = '';
-
-  if (han >= 11) {
-    isMangan = true;
+export function calculateScore(han: number, fu: number, isDealer: boolean, yakuman = 0): ScoreInfo {
+  // 普通累计番数封顶为一倍役满。只有实际役满可以复合。
+  const basic = fu * 2 ** (han + 2);
+  let base = basic;
+  let scoreLabel = `${han}番${fu}符`;
+  if (yakuman > 0 || han >= 13) {
+    base = 8000 * Math.max(1, yakuman);
+    scoreLabel = yakuman > 2 ? `${yakuman}倍役满` : yakuman === 2 ? '双役满' : yakuman ? '役满' : '累计役满';
+  } else if (han >= 11) {
+    base = 6000;
     scoreLabel = '三倍满';
-    const base = 24000;
-    return {
-      baseScore: 8000, han, fu, isMangan,
-      scoreLabel,
-      dealerWin: base,
-      nonDealerRon: base * 2 / 3,
-      nonDealerTsumoDealer: base / 2,
-      nonDealerTsumoNonDealer: base / 4,
-    };
-  }
-
-  if (han >= 8) {
-    isMangan = true;
+  } else if (han >= 8) {
+    base = 4000;
     scoreLabel = '倍满';
-    const base = 16000;
-    return {
-      baseScore: 8000, han, fu, isMangan,
-      scoreLabel,
-      dealerWin: base,
-      nonDealerRon: base * 2 / 3,
-      nonDealerTsumoDealer: base / 2,
-      nonDealerTsumoNonDealer: base / 4,
-    };
-  }
-
-  if (han >= 6) {
-    isMangan = true;
+  } else if (han >= 6) {
+    base = 3000;
     scoreLabel = '跳满';
-    const base = 12000;
-    return {
-      baseScore: 8000, han, fu, isMangan,
-      scoreLabel,
-      dealerWin: base,
-      nonDealerRon: base * 2 / 3,
-      nonDealerTsumoDealer: base / 2,
-      nonDealerTsumoNonDealer: base / 4,
-    };
-  }
-
-  if (han >= 5 || basicPoints >= 2000) {
-    isMangan = true;
+  } else if (han >= 5 || basic >= 2000) {
+    base = 2000;
     scoreLabel = '满贯';
-    return {
-      baseScore: 2000, han, fu, isMangan,
-      scoreLabel,
-      dealerWin: 12000,
-      nonDealerRon: 8000,
-      nonDealerTsumoDealer: 4000,
-      nonDealerTsumoNonDealer: 2000,
-    };
   }
-
-  // 普通点数
-  const dealerWin = roundUp100(basicPoints * 6);
-  const nonDealerRon = roundUp100(basicPoints * 4);
-  const nonDealerTsumoDealer = roundUp100(basicPoints * 2);
-  const nonDealerTsumoNonDealer = roundUp100(basicPoints);
-
   return {
-    baseScore: basicPoints,
-    han, fu, isMangan: false,
-    scoreLabel: `${han}番${fu}符`,
-    dealerWin,
-    nonDealerRon,
-    nonDealerTsumoDealer,
-    nonDealerTsumoNonDealer,
+    baseScore: base, han, fu, isMangan: base >= 2000, scoreLabel,
+    dealerWin: roundUp100(base * 6),
+    nonDealerRon: roundUp100(base * 4),
+    nonDealerTsumoDealer: roundUp100(base * 2),
+    nonDealerTsumoNonDealer: roundUp100(base),
+    ron: roundUp100(base * (isDealer ? 6 : 4)),
   };
 }
 
@@ -245,52 +170,29 @@ export function calculatePayments(
   loser: number | undefined,
   isDealer: boolean,
   honba: number,
-  riichiSticks: number
+  riichiSticks: number,
+  dealerIndex = 0
 ): number[] {
   const payments = [0, 0, 0, 0]; // 各玩家点数变化
 
-  const honbaBonus = honba * 300;
-
   if (winType === 'ron') {
-    const loserIdx = loser!;
-    const base = isDealer ? scoreInfo.dealerWin : scoreInfo.nonDealerRon;
-    const total = base + honbaBonus;
-    payments[loserIdx] = -total;
-    payments[winner] = total + riichiSticks * 1000;
+    if (loser === undefined) throw new Error('荣和缺少放铳者');
+    const total = (isDealer ? scoreInfo.dealerWin : scoreInfo.nonDealerRon) + honba * 300;
+    payments[loser] = -total;
+    payments[winner] = total;
   } else {
-    // 自摸
-    if (isDealer) {
-      // 庄家自摸：三家各付 dealerWin/3 （已经是每人份了）
-      const each = scoreInfo.dealerWin / 3;
-      for (let i = 0; i < 4; i++) {
-        if (i === winner) continue;
-        const pay = roundUp100(each) + Math.round(honbaBonus / 3);
-        payments[i] = -pay;
-        payments[winner] += pay;
-      }
-    } else {
-      // 子家自摸：庄家付 nonDealerTsumoDealer，其他子家各付 nonDealerTsumoNonDealer
-      for (let i = 0; i < 4; i++) {
-        if (i === winner) continue;
-        const isOtherDealer = i === getDealerIndex(); // 需要外部传入
-        const base = isOtherDealer
-          ? scoreInfo.nonDealerTsumoDealer
-          : scoreInfo.nonDealerTsumoNonDealer;
-        const pay = base + Math.round(honbaBonus / 3);
-        payments[i] = -pay;
-        payments[winner] += pay;
-      }
-      payments[winner] += riichiSticks * 1000;
+    for (let i = 0; i < 4; i++) {
+      if (i === winner) continue;
+      const share = isDealer || i === dealerIndex
+        ? scoreInfo.nonDealerTsumoDealer : scoreInfo.nonDealerTsumoNonDealer;
+      const pay = share + honba * 100;
+      payments[i] = -pay;
+      payments[winner] += pay;
     }
   }
-
+  payments[winner] += riichiSticks * 1000;
   return payments;
 }
-
-// 临时函数，实际使用时通过参数传入庄家index
-let _dealerIndex = 0;
-function getDealerIndex() { return _dealerIndex; }
-export function setDealerIndex(idx: number) { _dealerIndex = idx; }
 
 /**
  * 完整的和牌结算计算
@@ -309,7 +211,9 @@ export function computeWinResult(params: {
   doraIndicators: { code: TileCode }[];
   uraDoraIndicators: { code: TileCode }[];
   yakuList: YakuResult[];
-  allTiles: TileCode[]; // 手牌+摸牌用于宝牌计算
+  allTiles: TileCode[];
+  akaDora?: number;
+  selected?: DecompState;
 }): { han: number; fu: number; payments: number[]; scoreInfo: ScoreInfo; doraCount: number; uraDoraCount: number } {
   const { hand13, winTile, melds, player, roundWind, winType, loserIndex,
     dealerIndex, honba, riichiSticks, doraIndicators, uraDoraIndicators,
@@ -317,37 +221,15 @@ export function computeWinResult(params: {
 
   const isDealer = player.id === dealerIndex;
 
-  // 计算符数
-  const fuResult = calculateFu(hand13, winTile, melds, player, roundWind, winType, yakuList);
-  const fu = fuResult.fu;
+  const yakuman = yakuList.reduce((n, y) => n + (y.isYakuman ? y.yakumanMultiplier : 0), 0);
+  const fu = yakuman ? 0 : calculateFu(hand13, winTile, melds, player, roundWind, winType, yakuList, params.selected).fu;
 
-  // 统计番数
-  let han = 0;
-  const hasYakuman = yakuList.some(y => y.isYakuman);
-  if (hasYakuman) {
-    han = yakuList.reduce((s, y) => s + (y.isYakuman ? 13 * y.yakumanMultiplier : 0), 0);
-  } else {
-    han = yakuList.reduce((s, y) => s + y.han, 0);
-  }
-
-  // 宝牌计算（役满时也计入）
-  const doraCodes = doraIndicators.map(d => getDoraFromIndicator(d.code));
-  const uraDoraCodes = uraDoraIndicators.map(d => getDoraFromIndicator(d.code));
-
-  const doraCount = allTiles.filter(c => doraCodes.includes(c)).length
-    + 0; // 赤宝牌通过Tile.isAka从外部传入
-
-  const uraDoraCount = player.isRiichi
-    ? allTiles.filter(c => uraDoraCodes.includes(c)).length
-    : 0;
-
-  const totalHan = han + doraCount + uraDoraCount;
-
-  setDealerIndex(dealerIndex);
-  const scoreInfo = calculateScore(totalHan, fu, isDealer);
+  const doraCount = yakuman ? 0 : countDoraCodes(allTiles, doraIndicators) + (params.akaDora ?? 0);
+  const uraDoraCount = !yakuman && player.isRiichi ? countDoraCodes(allTiles, uraDoraIndicators) : 0;
+  const han = yakuman ? 13 * yakuman : yakuList.reduce((n, y) => n + y.han, 0) + doraCount + uraDoraCount;
+  const scoreInfo = calculateScore(han, fu, isDealer, yakuman);
   const payments = calculatePayments(
-    scoreInfo, winType, player.id, loserIndex, isDealer, honba, riichiSticks
+    scoreInfo, winType, player.id, loserIndex, isDealer, honba, riichiSticks, dealerIndex
   );
-
-  return { han: totalHan, fu, payments, scoreInfo, doraCount, uraDoraCount };
+  return { han, fu, payments, scoreInfo, doraCount, uraDoraCount };
 }

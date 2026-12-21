@@ -48,7 +48,7 @@ const GameBoard: React.FC = () => {
     if (handCodes.length === 0) return null;
     const seen = collectSeenCodes(state);
     return getBestDiscard(handCodes, p0.melds, seen);
-  }, [canHint, p0.hand, p0.melds, state.drawnTile, currentPlayerIndex, state]);
+  }, [canHint, p0.hand, p0.melds, currentPlayerIndex, state]);
 
   const hintCode = discardAdvice?.bestCode;
 
@@ -201,10 +201,9 @@ const GameBoard: React.FC = () => {
           <div className="player-hand-tiles">
             {(() => {
               // 只高亮第一张匹配推荐 code 的牌
-              let hintShown = false;
-              return p0.hand.map(tile => {
-                const isHint = canHint && !hintShown && tile.code === hintCode;
-                if (isHint) hintShown = true;
+              const hintIndex = canHint ? p0.hand.findIndex(tile => tile.code === hintCode) : -1;
+              return p0.hand.map((tile, index) => {
+                const isHint = index === hintIndex;
                 return (
                   <div
                     key={tile.id}

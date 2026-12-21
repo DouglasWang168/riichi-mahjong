@@ -10,7 +10,7 @@ import {
   isTerminal, isNumericSuit, isGreenTile, windToCode
 } from './tiles';
 import {
-  getAllDecompositions, isChiitoitsu, isKokushi, isKokushiThirteenWait,
+  getWinningDecompositions, type DecompState, isChiitoitsu, isKokushi, isKokushiThirteenWait,
   getWaitType
 } from './handAnalyzer';
 
@@ -73,21 +73,20 @@ interface WinContext {
   turnCount: number;
 }
 
-function checkYakuman(ctx: WinContext, hand14: TileCode[]): YakuResult[] {
+function checkYakuman(ctx: WinContext, hand14: TileCode[], decomps: DecompState[]): YakuResult[] {
   const results: YakuResult[] = [];
   const { hand13, winTile, melds, player, winType } = ctx;
   const isOpen = melds.length > 0;
+  const allCodes = [...hand14, ...melds.flatMap(m => m.tiles.map(t => t.code))];
 
   // 天和（庄家第一摸自摸和）
   if (player.wind === 'east' && ctx.isFirstDraw && winType === 'tsumo' && !isOpen) {
     results.push(yakuman('tenhou'));
-    return results;
   }
 
   // 地和（子家第一摸自摸和）
   if (player.wind !== 'east' && ctx.isFirstDraw && winType === 'tsumo' && !isOpen) {
     results.push(yakuman('chiihou'));
-    return results;
   }
 
   // 国士无双
@@ -112,27 +111,24 @@ function checkYakuman(ctx: WinContext, hand14: TileCode[]): YakuResult[] {
   const kanCount = melds.filter(m => ['minkan', 'ankan', 'kakan'].includes(m.type)).length;
   if (kanCount === 4) {
     results.push(yakuman('suukantsu'));
-    return results;
   }
 
-  // 从手牌分解来检查
-  const decomps = getAllDecompositions(hand14, melds);
 
   // 四暗刻
-  const suuankouResult = checkSuuankou(hand14, melds, winTile, winType, decomps);
+  const suuankouResult = checkSuuankou(decomps);
   if (suuankouResult) results.push(suuankouResult);
 
   // 大三元
   if (checkDaisangen(decomps)) results.push(yakuman('daisangen'));
 
   // 字一色
-  if (hand14.every(c => !isNumericSuit(c))) results.push(yakuman('tsuiisou'));
+  if (allCodes.every(c => !isNumericSuit(c))) results.push(yakuman('tsuiisou'));
 
   // 绿一色
-  if (hand14.every(c => isGreenTile(c))) results.push(yakuman('ryuuiisou'));
+  if (allCodes.every(isGreenTile)) results.push(yakuman('ryuuiisou'));
 
   // 清老头
-  if (hand14.every(c => isTerminal(c))) results.push(yakuman('chinroutou'));
+  if (allCodes.every(isTerminal)) results.push(yakuman('chinroutou'));
 
   // 小四喜/大四喜
   const suushiiResult = checkSuushii(decomps);
@@ -171,28 +167,10 @@ function checkChuurenpoutou(hand14: TileCode[], winTile: TileCode): YakuResult |
   return null;
 }
 
-function checkSuuankou(
-  _hand14: TileCode[], _melds: Meld[], winTile: TileCode,
-  winType: 'tsumo' | 'ron', decomps: { jantai: TileCode; mentsu: MentsuBlock[] }[]
-): YakuResult | null {
-  for (const decomp of decomps) {
-    const closedKoutsu = decomp.mentsu.filter(m => m.type === 'koutsu' && !m.isOpen);
-    if (closedKoutsu.length === 4) {
-      // 四暗刻单骑：和牌牌是雀头（单骑等待）
-      if (decomp.jantai === winTile && winType === 'ron') {
-        // 单骑等待荣和也算四暗刻单骑
-        return yakuman('suuankouTanki', 2);
-      }
-      if (winType === 'tsumo') {
-        return yakuman('suuankou');
-      }
-      // 荣和时需要判断：和牌完成的是刻子还是单骑
-      const winInKoutsu = closedKoutsu.some(m => m.codes.includes(winTile));
-      if (winInKoutsu) {
-        // 荣和完成刻子不算四暗刻，算三暗刻
-        continue;
-      }
-      return yakuman('suuankou');
+function checkSuuankou(decomps: DecompState[]): YakuResult | null {
+  for (const d of decomps) {
+    if (d.mentsu.length === 4 && d.mentsu.every(m => m.type !== 'shuntsu' && !m.isOpen)) {
+      return d.waitType === 'tanki' ? yakuman('suuankouTanki', 2) : yakuman('suuankou');
     }
   }
   return null;
@@ -220,36 +198,11 @@ function checkSuushii(decomps: { jantai: TileCode; mentsu: MentsuBlock[] }[]): Y
 
 // ─── 普通役检查 ───────────────────────────────────────────────
 
-function checkNormalYaku(ctx: WinContext, hand14: TileCode[]): YakuResult[] {
+function checkNormalYaku(ctx: WinContext, hand14: TileCode[], selected?: DecompState): YakuResult[] {
   const results: YakuResult[] = [];
   const { melds, player, roundWind, winType } = ctx;
-  const isOpen = melds.length > 0;
-  const allCodes = hand14;
-
-  // 七对子
-  if (!isOpen && isChiitoitsu(hand14)) {
-    results.push(yaku('chiitoitsu', 2));
-    // 七对子不能和其他役叠加，单独返回（除了宝牌类）
-    // 但实际上七对子可以和断幺九、混一色等叠加
-    // 检查断幺九
-    if (hand14.every(c => isSimple(c))) results.push(yaku('tanyao', 1));
-    // 检查混一色/清一色
-    const { suit, hasHonor } = hasOnlyOneNumericSuit(hand14);
-    if (suit && !hasHonor) results.push(yaku('chinitsu', isOpen ? 5 : 6));
-    else if (suit && hasHonor) results.push(yaku('honitsu', isOpen ? 2 : 3));
-    // 立直相关
-    if (player.isRiichi) {
-      if (player.isDoubleRiichi) results.push(yaku('doubleRiichi', 2));
-      else results.push(yaku('riichi', 1));
-      if (player.ippatsuAvailable) results.push(yaku('ippatsu', 1));
-    }
-    if (ctx.isHaitei) results.push(yaku(winType === 'tsumo' ? 'haitei' : 'houtei', 1));
-    return results;
-  }
-
-  // 获取手牌分解
-  const decomps = getAllDecompositions(hand14, melds);
-  if (decomps.length === 0) return results;
+  const isOpen = melds.some(m => m.type !== 'ankan');
+  const allCodes = [...hand14, ...melds.flatMap(m => m.tiles.map(t => t.code))];
 
   // 立直/双立直/一发
   if (player.isRiichi) {
@@ -273,57 +226,22 @@ function checkNormalYaku(ctx: WinContext, hand14: TileCode[]): YakuResult[] {
   // 槍槓
   if (ctx.isChankan) results.push(yaku('chankan', 1));
 
-  // 役牌
-  if (allCodes.filter(c => c === 51).length >= 3 ||
-    melds.some(m => (m.type === 'pon' || m.type === 'minkan') && m.tiles[0].code === 51)) {
-    results.push(yaku('yakuhaiHaku', 1));
-  }
-  if (allCodes.filter(c => c === 52).length >= 3 ||
-    melds.some(m => (m.type === 'pon' || m.type === 'minkan') && m.tiles[0].code === 52)) {
-    results.push(yaku('yakuhaiHatsu', 1));
-  }
-  if (allCodes.filter(c => c === 53).length >= 3 ||
-    melds.some(m => (m.type === 'pon' || m.type === 'minkan') && m.tiles[0].code === 53)) {
-    results.push(yaku('yakuhaiChun', 1));
+  if (!selected) {
+    results.push(yaku('chiitoitsu', 2));
+    if (allCodes.every(isTerminalOrHonor)) results.push(yaku('honroutou', 2));
+    const { suit, hasHonor } = hasOnlyOneNumericSuit(allCodes);
+    if (suit) results.push(hasHonor ? yaku('honitsu', 3) : yaku('chinitsu', 6));
+    return results;
   }
 
-  const jikazeCode = windToCode(player.wind);
-  const bakazeCode = windToCode(roundWind);
-  if (allCodes.filter(c => c === jikazeCode).length >= 3 ||
-    melds.some(m => (m.type === 'pon' || m.type === 'minkan') && m.tiles[0].code === jikazeCode)) {
-    results.push(yaku('yakuhaiJikaze', 1));
-  }
-  if (jikazeCode !== bakazeCode && (
-    allCodes.filter(c => c === bakazeCode).length >= 3 ||
-    melds.some(m => (m.type === 'pon' || m.type === 'minkan') && m.tiles[0].code === bakazeCode)
-  )) {
-    results.push(yaku('yakuhaiBakaze', 1));
-  }
+  const hasSet = (code: TileCode) => allCodes.filter(c => c === code).length >= 3;
+  if (hasSet(51)) results.push(yaku('yakuhaiHaku', 1));
+  if (hasSet(52)) results.push(yaku('yakuhaiHatsu', 1));
+  if (hasSet(53)) results.push(yaku('yakuhaiChun', 1));
+  if (hasSet(windToCode(player.wind))) results.push(yaku('yakuhaiJikaze', 1));
+  if (hasSet(windToCode(roundWind))) results.push(yaku('yakuhaiBakaze', 1));
 
-  // 以下需要分解
-  for (const decomp of decomps) {
-    const yakuForDecomp = checkDecompYaku(decomp, ctx, isOpen, allCodes);
-    // 取番数最多的分解
-    const currentTotal = results.reduce((s, y) => s + y.han, 0);
-    const newTotal = yakuForDecomp.reduce((s, y) => s + y.han, 0);
-    if (newTotal > currentTotal - results.filter(r =>
-      ['riichi', 'doubleRiichi', 'ippatsu', 'menzenTsumo', 'tanyao',
-        'yakuhaiHaku', 'yakuhaiHatsu', 'yakuhaiChun', 'yakuhaiJikaze', 'yakuhaiBakaze',
-        'haitei', 'houtei', 'rinshan', 'chankan'].includes(r.name)
-    ).reduce((s, y) => s + y.han, 0)) {
-      // 保留固定役，替换分解相关的役
-      const fixedYaku = results.filter(r =>
-        ['riichi', 'doubleRiichi', 'ippatsu', 'menzenTsumo', 'tanyao',
-          'yakuhaiHaku', 'yakuhaiHatsu', 'yakuhaiChun', 'yakuhaiJikaze', 'yakuhaiBakaze',
-          'haitei', 'houtei', 'rinshan', 'chankan'].includes(r.name)
-      );
-      results.length = 0;
-      results.push(...fixedYaku, ...yakuForDecomp);
-    }
-    break; // 取第一个有效分解（可优化为取最优）
-  }
-
-  return results;
+  return [...results, ...checkDecompYaku(selected, ctx, isOpen, allCodes)];
 }
 
 function checkDecompYaku(
@@ -359,7 +277,7 @@ function checkDecompYaku(
       // 检查是否二盃口
       const freq: Record<string, number> = {};
       for (const s of shuntsuList) freq[s] = (freq[s] ?? 0) + 1;
-      const pairs = Object.values(freq).filter(v => v >= 2).length;
+      const pairs = Object.values(freq).reduce((n, v) => n + Math.floor(v / 2), 0);
       if (pairs >= 2) {
         results.push(yaku('ryanpeiko', 3));
       } else {
@@ -372,7 +290,7 @@ function checkDecompYaku(
   const allBlockCodes = [...allMentsuCodes, decomp.jantai, decomp.jantai];
   const chantaValid = mentsu.every(m => m.codes.some(c => isTerminalOrHonor(c)))
     && isTerminalOrHonor(decomp.jantai)
-    && mentsu.some(m => m.codes.some(c => isTerminal(c)) || !isWind(m.codes[0]) && !isDragon(m.codes[0]));
+    && mentsu.some(m => m.type === 'shuntsu');
   if (chantaValid) {
     // 是否纯全带幺（无字牌）
     const noChinchantsu = allBlockCodes.every(c => isNumericSuit(c));
@@ -460,30 +378,31 @@ function checkDecompYaku(
 
 // ─── 主入口 ───────────────────────────────────────────────────
 
-export interface DetectYakuInput {
-  hand13: TileCode[];
-  winTile: TileCode;
-  melds: Meld[];
-  player: PlayerState;
-  roundWind: Wind;
-  winType: 'tsumo' | 'ron';
-  isFirstDraw: boolean;
-  isChankan: boolean;
-  isHaitei: boolean;
-  isRinshan: boolean;
-  turnCount: number;
+export type DetectYakuInput = WinContext;
+
+interface YakuOption {
+  yakuList: YakuResult[];
+  selected?: DecompState;
+}
+
+/** 每种和牌拆法保留自己的役和符，结算时按实际支付取高点。 */
+export function getYakuOptions(input: DetectYakuInput): YakuOption[] {
+  const hand14 = [...input.hand13, input.winTile];
+  const decomps = getWinningDecompositions(hand14, input.melds, input.winTile, input.winType);
+  const yakuman = checkYakuman(input, hand14, decomps);
+  if (yakuman.length) return [{ yakuList: yakuman }];
+  const options: YakuOption[] = decomps.map(selected => ({
+    yakuList: checkNormalYaku(input, hand14, selected), selected,
+  }));
+  if (!input.melds.length && isChiitoitsu(hand14)) {
+    options.push({ yakuList: checkNormalYaku(input, hand14) });
+  }
+  return options.filter(o => o.yakuList.length > 0);
 }
 
 export function detectYaku(input: DetectYakuInput): YakuResult[] {
-  const hand14 = [...input.hand13, input.winTile];
-  const ctx: WinContext = { ...input };
-
-  // 先检查役满
-  const yakumanResults = checkYakuman(ctx, hand14);
-  if (yakumanResults.length > 0) return yakumanResults;
-
-  // 普通役
-  return checkNormalYaku(ctx, hand14);
+  const total = (o: YakuOption) => o.yakuList.reduce((sum, y) => sum + y.han, 0);
+  return getYakuOptions(input).sort((a, b) => total(b) - total(a))[0]?.yakuList ?? [];
 }
 
 export { YAKU_NAMES };

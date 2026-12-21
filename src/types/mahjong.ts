@@ -59,7 +59,8 @@ export interface PlayerState {
   isDoubleRiichi: boolean;  // 是否双立直
   riichiTurn: number;       // 立直时的巡数
   ippatsuAvailable: boolean;// 一发是否有效
-  isFuriten: boolean;       // 振听（永久）
+  isFuriten: boolean;       // 当前舍牌振听或立直后见逃
+  isRiichiFuriten: boolean; // 立直后见逃，本局持续
   isTempFuriten: boolean;   // 临时振听
   furitenTiles: TileCode[]; // 自己打出的等待牌
 }

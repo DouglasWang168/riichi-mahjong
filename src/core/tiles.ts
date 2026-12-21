@@ -106,8 +106,15 @@ export function getDoraFromIndicator(indicator: TileCode): TileCode {
 
 // 计算手牌（含摸牌）的宝牌数量（不含赤宝牌）
 export function countDora(tiles: Tile[], doraIndicators: Tile[]): number {
-  const doraCodes = doraIndicators.map(t => getDoraFromIndicator(t.code));
-  return tiles.filter(t => doraCodes.includes(t.code)).length;
+  return countDoraCodes(tiles.map(t => t.code), doraIndicators);
+}
+
+// 重复的宝牌指示牌各计一次。
+export function countDoraCodes(codes: TileCode[], indicators: { code: TileCode }[]): number {
+  return indicators.reduce((sum, t) => {
+    const dora = getDoraFromIndicator(t.code);
+    return sum + codes.filter(c => c === dora).length;
+  }, 0);
 }
 
 export function countAkaDora(tiles: Tile[]): number {

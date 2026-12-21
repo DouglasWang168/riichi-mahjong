@@ -121,9 +121,10 @@ function shantenKokushi(counts: number[]): number {
 /**
  * 计算向听数
  * @param handCodes 手牌牌码数组（13张或14张）
- * @param meldCount 已副露数量
+ * @param groups 已副露的面子，或仅做牌形分析时的面子数
  */
-export function calculateShanten(handCodes: TileCode[], meldCount: number = 0): number {
+export function calculateShanten(handCodes: TileCode[], groups: number | Meld[] = 0): number {
+  const meldCount = typeof groups === 'number' ? groups : groups.length;
   const counts = buildCounts(handCodes);
   const maxMentsu = 4 - meldCount;
 
@@ -135,17 +136,25 @@ export function calculateShanten(handCodes: TileCode[], meldCount: number = 0): 
     best = Math.min(best, shantenKokushi(counts));
   }
 
-  // Four identical tiles cannot be both a triplet and a single waiting for a fifth.
-  if (best === 0 && counts.includes(4) && handCodes.length === 13 - meldCount * 3
-    && !findWaits(handCodes, meldCount).length) return 1;
+  // 自己的面子也占用牌张。别家的明牌不影响形式听牌。
+  if (best === 0 && handCodes.length === 13 - meldCount * 3 &&
+      (counts.includes(4) || (typeof groups !== 'number' && groups.length)) &&
+      !findWaits(handCodes, groups).length) return 1;
   return best;
 }
 
 /** 检查14张牌是否和牌（向听数=-1） */
-export function isWinningHand(hand13: TileCode[], winTile: TileCode, meldCount: number = 0): boolean {
+export function isWinningHand(hand13: TileCode[], winTile: TileCode, groups: number | Meld[] = 0): boolean {
+  const meldCount = typeof groups === 'number' ? groups : groups.length;
   if (hand13.length !== 13 - meldCount * 3) return false;
   const hand = [...hand13, winTile];
   const counts = buildCounts(hand);
+  if (typeof groups !== 'number') {
+    const owned = [...counts];
+    for (const m of groups) {
+      for (const tile of m.tiles) if (++owned[codeToIdx(tile.code)] > 4) return false;
+    }
+  }
   if (counts.some(n => n > 4)) return false;
   if (!meldCount && (isChiitoitsu(hand) || isKokushi(hand))) return true;
 
@@ -160,18 +169,19 @@ export function isWinningHand(hand13: TileCode[], winTile: TileCode, meldCount: 
 }
 
 /** 获取听牌等待列表（13张手牌 + melds） */
-export function getTenpaiWaits(hand13: TileCode[], meldCount: number = 0): TileCode[] {
-  if (hand13.length !== 13 - meldCount * 3 || calculateShanten(hand13, meldCount) !== 0) return [];
-  return findWaits(hand13, meldCount);
+export function getTenpaiWaits(hand13: TileCode[], groups: number | Meld[] = 0): TileCode[] {
+  const count = typeof groups === 'number' ? groups : groups.length;
+  if (hand13.length !== 13 - count * 3 || calculateShanten(hand13, count) !== 0) return [];
+  return findWaits(hand13, groups);
 }
 
-function findWaits(hand13: TileCode[], meldCount: number): TileCode[] {
+function findWaits(hand13: TileCode[], groups: number | Meld[]): TileCode[] {
 
   const waits: TileCode[] = [];
   // 遍历所有34种牌
   for (let idx = 0; idx < 34; idx++) {
     const code = idxToCode(idx);
-    if (isWinningHand(hand13, code, meldCount)) {
+    if (isWinningHand(hand13, code, groups)) {
       waits.push(code);
     }
   }
@@ -180,23 +190,26 @@ function findWaits(hand13: TileCode[], meldCount: number): TileCode[] {
 
 // ─── 手牌完整分解（用于役判断） ──────────────────────────────
 
-interface DecompState {
+export interface DecompState {
+  waitType?: WaitType;
   jantai: TileCode;
   mentsu: MentsuBlock[];
 }
 
-/** 递归提取刻子和顺子 */
-function extractMentsu(counts: number[], result: MentsuBlock[]): boolean {
+function extractMentsu(counts: number[], result: MentsuBlock[], collect?: (blocks: MentsuBlock[]) => void): boolean {
   let i = 0;
   while (i < 34 && counts[i] === 0) i++;
-  if (i === 34) return true; // 所有牌用完，成功
+  if (i === 34) {
+    if (collect) collect(result);
+    return !collect; // 只检查能否和牌时，找到一种拆法即可停止
+  }
 
   // 尝试刻子
   if (counts[i] >= 3) {
     counts[i] -= 3;
     const tile = idxToCode(i);
     result.push({ type: 'koutsu', codes: [tile, tile, tile], isOpen: false });
-    if (extractMentsu(counts, result)) {
+    if (extractMentsu(counts, result, collect)) {
       counts[i] += 3;
       return true;
     }
@@ -217,7 +230,7 @@ function extractMentsu(counts: number[], result: MentsuBlock[]): boolean {
           codes: [idxToCode(i), idxToCode(a), idxToCode(b)],
           isOpen: false
         });
-        if (extractMentsu(counts, result)) {
+        if (extractMentsu(counts, result, collect)) {
           counts[i]++; counts[a]++; counts[b]++;
           return true;
         }
@@ -240,30 +253,38 @@ export function getAllDecompositions(
 ): DecompState[] {
   const counts = buildCounts(hand14Codes);
   const results: DecompState[] = [];
-  const tried = new Set<number>();
-
+  const openBlocks: MentsuBlock[] = openMelds.map(m => ({
+    type: m.type === 'chi' ? 'shuntsu' : m.type === 'pon' ? 'koutsu' : 'kantsu',
+    codes: m.tiles.map(t => t.code).sort((a, b) => a - b),
+    isOpen: m.type !== 'ankan',
+  }));
   for (let j = 0; j < 34; j++) {
-    if (counts[j] < 2 || tried.has(j)) continue;
-    tried.add(j);
-
+    if (counts[j] < 2) continue;
     counts[j] -= 2;
-    const mentsu: MentsuBlock[] = [];
-
-    if (extractMentsu([...counts], mentsu)) {
-      // 加入副露面子
-      const openBlocks: MentsuBlock[] = openMelds.map(m => ({
-        type: m.type === 'chi' ? 'shuntsu'
-          : (m.type === 'minkan' || m.type === 'ankan' || m.type === 'kakan') ? 'kantsu'
-          : 'koutsu',
-        codes: m.tiles.map(t => t.code),
-        isOpen: m.type !== 'ankan',
-      }));
-      results.push({ jantai: idxToCode(j), mentsu: [...mentsu, ...openBlocks] });
-    }
-
+    extractMentsu(counts, [], blocks => {
+      results.push({ jantai: idxToCode(j), mentsu: [...blocks, ...openBlocks] });
+    });
     counts[j] += 2;
   }
+  return results;
+}
 
+/** 对同一拆法，分别考虑和牌落在雀头或各个暗面子中的情况。 */
+export function getWinningDecompositions(
+  hand: TileCode[], melds: Meld[], winTile: TileCode, winType: 'ron' | 'tsumo'
+): DecompState[] {
+  const results: DecompState[] = [];
+  for (const d of getAllDecompositions(hand, melds)) {
+    if (d.jantai === winTile) results.push({ ...d, waitType: 'tanki' });
+    for (const [index, block] of d.mentsu.entries()) {
+      if (block.isOpen || block.type === 'kantsu' || !block.codes.includes(winTile)) continue;
+      const waitType = getWaitType({ jantai: d.jantai, mentsu: [block] }, winTile);
+      const mentsu = [...d.mentsu];
+      // 荣和补成的刻子按明刻计符，不破坏门清。
+      if (winType === 'ron' && block.type === 'koutsu') mentsu[index] = { ...block, isOpen: true };
+      results.push({ ...d, mentsu, waitType });
+    }
+  }
   return results;
 }
 
@@ -273,17 +294,18 @@ export function getAllDecompositions(
  * 判断和牌的等待类型
  */
 export function getWaitType(decomp: DecompState, winTile: TileCode): WaitType {
+  if (decomp.waitType) return decomp.waitType;
   // 检查是否为单骑（雀头）
   if (decomp.jantai === winTile) {
     // 如果是单骑，需要确认不是其他等待
     // 如果和牌牌在某个面子里，则不是单骑
-    const inMentsu = decomp.mentsu.some(m => m.codes.includes(winTile));
+    const inMentsu = decomp.mentsu.some(m => !m.isOpen && m.codes.includes(winTile));
     if (!inMentsu) return 'tanki';
   }
 
   // 找到包含和牌的面子
   for (const m of decomp.mentsu) {
-    if (!m.codes.includes(winTile)) continue;
+    if (m.isOpen || !m.codes.includes(winTile)) continue;
 
     if (m.type === 'koutsu') {
       // 刻子中的和牌：双碰（shanpon）或者单骑

@@ -39,7 +39,7 @@ export function chooseTileToDiscard(
 
   for (const tile of allTiles) {
     const remaining = allCodes.filter((_, i) => allTiles[i].id !== tile.id);
-    const shanten = calculateShanten(remaining, player.melds.length);
+    const shanten = calculateShanten(remaining, player.melds);
     const score = difficulty === 'easy' ? 0 : getTileValue(tile.code, difficulty, state, playerIndex);
     options.push({ tileId: tile.id, shanten, score });
   }
@@ -58,18 +58,11 @@ function getTileValue(code: TileCode, difficulty: Difficulty, state: GameState, 
   // 中级：幺九字牌价值低（防守时优先打）
   if (isTerminalOrHonor(code)) value -= 5;
 
-  // 高级：分析危险度
+  // 同向听时先比较未覆盖的立直家数，再比较牌的进攻价值。
   if (difficulty === 'hard') {
-    // 其他立直玩家的等待牌更危险
-    for (let i = 0; i < 4; i++) {
-      if (i === playerIndex) continue;
-      if (state.players[i].isRiichi) {
-        // 已打出的牌相对安全
-        const safeDiscards = state.players[i].discards.map(t => t.code);
-        if (safeDiscards.includes(code)) value += 10;
-        else if (isTerminalOrHonor(code)) value += 3; // 幺九字较安全
-        else value -= 10; // 中张危险
-      }
+    for (const opponent of state.players) {
+      if (opponent.id === playerIndex || !opponent.isRiichi) continue;
+      if (!opponent.discards.some(t => t.code === code)) value += 10;
     }
   }
 
@@ -105,7 +98,7 @@ export function shouldPon(
 
   // 初级：总是碰（如果能减少向听数）
   if (difficulty === 'easy') {
-    const beforeShanten = calculateShanten(hand13, player.melds.length);
+    const beforeShanten = calculateShanten(hand13, player.melds);
     let removed = 0;
     const handAfter: TileCode[] = [];
     for (const c of hand13) {
@@ -117,7 +110,7 @@ export function shouldPon(
   }
 
   // 中/高级：更谨慎
-  const beforeShanten = calculateShanten(hand13, player.melds.length);
+  const beforeShanten = calculateShanten(hand13, player.melds);
   let removed = 0;
   const handAfter: TileCode[] = [];
   for (const c of hand13) {
@@ -136,7 +129,8 @@ export function shouldMinkan(
   discardCode: TileCode
 ): boolean {
   const player = state.players[playerIndex];
-  if (!canMinkan(player.hand.map(t => t.code), discardCode)) return false;
+  if (!state.wall.length || state.kanDrawsLeft <= 0 ||
+      !canMinkan(player.hand.map(t => t.code), discardCode)) return false;
   // 简化：总是不明杠（避免复杂性，实际中级/高级可能不杠）
   return player.difficulty === 'easy';
 }
@@ -156,7 +150,7 @@ export function chooseChi(
   if (combos.length === 0) return null;
 
   // 检查吃后能否打牌（向听数变化）
-  const beforeShanten = calculateShanten(hand13, player.melds.length);
+  const beforeShanten = calculateShanten(hand13, player.melds);
 
   let bestCombo: TileCode[] | null = null;
   let bestShanten = beforeShanten;
@@ -196,7 +190,12 @@ export function shouldRiichi(
  * 选择立直时打出的牌（打出后仍然听牌的牌）
  */
 export function chooseRiichiDiscard(state: GameState, playerIndex: number): string | null {
-  return getRiichiDiscards(state, playerIndex)[0]?.id ?? null;
+  const options = getRiichiDiscards(state, playerIndex);
+  if (state.players[playerIndex].difficulty === 'hard') {
+    options.sort((a, b) => getTileValue(a.code, 'hard', state, playerIndex)
+      - getTileValue(b.code, 'hard', state, playerIndex));
+  }
+  return options[0]?.id ?? null;
 }
 
 // ─── 暗杠/加杠决策 ──────────────────────────────────────────

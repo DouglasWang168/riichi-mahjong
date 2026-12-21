@@ -135,12 +135,7 @@ export const useGameStore = create<GameStore>((set, get) => {
       combo?.length === 2 && combo[0] === pair[0] && combo[1] === pair[1])) return;
 
     const claims: ClaimResult[] = [{ type, playerIndex: 0, combo }, ...collectAllClaims(state)];
-    const next = resolveAllClaims(state, claims);
-    if (type === 'skip' && state.pendingActions[0].some(a => a.type === 'ron') &&
-        !(next.phase === 'player_turn' && next.currentPlayerIndex === 0)) {
-      next.players[0].isTempFuriten = true;
-    }
-    updateState(next);
+    updateState(resolveAllClaims(state, claims));
   }
 
   // ─── 公开方法 ─────────────────────────────────────────────

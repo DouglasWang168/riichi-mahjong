@@ -39,8 +39,6 @@ export function getBestDiscard(
 ): DiscardAdvice | null {
   if (handCodes.length === 0) return null;
 
-  const meldCount = melds.length;
-
   // 基础剩余张数（只扣除桌面明牌）
   const baseRem = new Array(34).fill(4);
   for (const c of seenCodes) {
@@ -62,7 +60,7 @@ export function getBestDiscard(
     // 弃掉第一张该code，得到13张（或更少）手牌
     const idx = handCodes.indexOf(code);
     const hand13 = [...handCodes.slice(0, idx), ...handCodes.slice(idx + 1)];
-    const shanten = calculateShanten(hand13, meldCount);
+    const shanten = calculateShanten(hand13, melds);
 
     // 在基础剩余中再扣除手牌（得到"真正在牌山里的剩余"）
     const rem = [...baseRem];
@@ -74,7 +72,7 @@ export function getBestDiscard(
     let useful = 0;
     if (shanten <= 0) {
       // 听牌或已和：统计等待牌的剩余张数
-      const waits = getTenpaiWaits(hand13, meldCount);
+      const waits = getTenpaiWaits(hand13, melds);
       for (const w of waits) {
         useful += rem[codeToIdx(w)] ?? 0;
       }
@@ -84,7 +82,7 @@ export function getBestDiscard(
         if (rem[i] === 0) continue;
         const addCode = idxToCode(i);
         const test = [...hand13, addCode];
-        if (calculateShanten(test, meldCount) < shanten) {
+        if (calculateShanten(test, melds) < shanten) {
           useful += rem[i];
         }
       }

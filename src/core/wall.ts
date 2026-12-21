@@ -102,14 +102,14 @@ export function drawFromWall(wall: Tile[]): { tile: Tile; remaining: Tile[] } | 
 }
 
 // 从王牌摸岭上牌（从后往前第一张可用的）
-// deadWall[13]往deadWall[4]为岭上牌区域（最多4张杠）
+// deadWall[13]往deadWall[10]为岭上牌区域（最多4张杠）
 export function drawFromDeadWall(
   deadWall: Tile[],
   kanDrawsUsed: number
 ): { tile: Tile; newDeadWall: Tile[] } | null {
   // 岭上牌从王牌末尾取（deadWall[13], [12], [11], [10]）
   const idx = 13 - kanDrawsUsed;
-  if (idx < 4) return null; // 王牌耗尽
+  if (idx < 10 || !deadWall[idx]) return null; // 王牌耗尽
   const tile = deadWall[idx];
   const newDeadWall = [...deadWall];
   // 翻开下一张宝牌指示牌（偶数位置）
@@ -130,10 +130,10 @@ export function revealNewDora(
 // 翻开里宝牌（和牌时）
 export function getUraDoraIndicators(
   deadWall: Tile[],
-  riichiCount: number
+  indicatorCount: number
 ): Tile[] {
   const result: Tile[] = [];
-  for (let i = 0; i < riichiCount && i < 5; i++) {
+  for (let i = 0; i < indicatorCount && i < 5; i++) {
     result.push(deadWall[1 + i * 2]);
   }
   return result;
