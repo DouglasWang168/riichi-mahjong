@@ -84,7 +84,14 @@ export const useGameStore = create<GameStore>((set, get) => {
     if (state.currentPlayerIndex !== playerIndex) return;
     if (state.players[playerIndex].isHuman) return;
 
-    const decision = decideCPUTurn(state, playerIndex);
+    const debug = import.meta.env?.DEV && new URLSearchParams(window.location.search).has('aiDebug');
+    const decision = decideCPUTurn(state, playerIndex, debug ? ({ strategy, candidates }) => {
+      console.debug(state.players[playerIndex].name, strategy, '剩余牌数', state.wall.length);
+      console.table(candidates.map(c => ({
+        牌: c.tile.code, 向听: c.shanten, 进张: c.outs, 二次进张: c.second,
+        估计打点: c.points, 危险度: c.risk, 综合评分: c.score,
+      })));
+    } : undefined);
 
     let newState = state;
     switch (decision.action) {

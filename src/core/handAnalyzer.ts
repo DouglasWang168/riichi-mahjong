@@ -1,6 +1,7 @@
 // ============================================================
 // 手牌分析：向听数、和牌判断、等待牌、手牌分解
 // ============================================================
+import { Shape } from './shape';
 import type { TileCode, Meld, MentsuBlock, WaitType } from '../types/mahjong';
 import { codeToIdx, idxToCode, KOKUSHI_TILES, isNumericSuit, getSuit, getNumber } from './tiles';
 
@@ -11,8 +12,6 @@ function buildCounts(codes: TileCode[]): number[] {
   for (const c of codes) counts[codeToIdx(c)]++;
   return counts;
 }
-
-import { Shape } from './shape';
 
 /**
  * 计算向听数
@@ -37,14 +36,29 @@ export function isWinningHand(hand13: TileCode[], winTile: TileCode, groups: num
   if (hand13.length !== 13 - meldCount * 3) return false;
   const hand = [...hand13, winTile];
   const counts = buildCounts(hand);
-  if (typeof groups !== 'number') {
+  if (typeof groups !== 'number' && groups.length) {
     const owned = [...counts];
     for (const m of groups) {
       for (const tile of m.tiles) if (++owned[codeToIdx(tile.code)] > 4) return false;
     }
   }
   if (counts.some(n => n > 4)) return false;
-  if (!meldCount && (isChiitoitsu(hand) || isKokushi(hand))) return true;
+  // Fast rejection: all normal sets are confined to one suit. Honors
+  // cannot form sequences. Check special hands only when still possible.
+  let pairs = 0, distinct = 0, oddSuits = 0;
+  for (let start = 0; start < 34; start += 9) {
+    let size = 0;
+    for (let i = start; i < Math.min(start+9,34); i++) {
+      if (!counts[i]) continue;
+      size += counts[i];
+      distinct++;
+      if (counts[i] === 2) pairs++;
+      if (start === 27 && counts[i] !== 3) oddSuits++;
+    }
+    if (start !== 27 && size % 3 !== 0) oddSuits++;
+  }
+  if (!meldCount && (pairs === 7 || (distinct === 13 && isKokushi(hand)))) return true;
+  if (oddSuits !== 1) return false;
 
   // Prove the shape independently of the shanten estimate.
   for (let i = 0; i < counts.length; i++) {
@@ -65,9 +79,11 @@ export function getTenpaiWaits(hand13: TileCode[], groups: number | Meld[] = 0):
 
 function findWaits(hand13: TileCode[], groups: number | Meld[]): TileCode[] {
 
+  const shape = new Shape(hand13, typeof groups === 'number' ? groups : groups.length);
   const waits: TileCode[] = [];
   // 遍历所有34种牌
   for (let idx = 0; idx < 34; idx++) {
+    if (shape.counts[idx] >= 4 || shape.afterDraw(idx) !== -1) continue;
     const code = idxToCode(idx);
     if (isWinningHand(hand13, code, groups)) {
       waits.push(code);

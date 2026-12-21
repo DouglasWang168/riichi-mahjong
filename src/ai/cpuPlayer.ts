@@ -1,303 +1,54 @@
-// ============================================================
-// CPU AI 策略（三档难度）
-// ============================================================
-import type { GameState, TileCode, Tile } from '../types/mahjong';
-import {
-  calculateShanten, getChiCombinations, canPon, canMinkan,
-  getAnkanOptions, getKakanOptions
-} from '../core/handAnalyzer';
-import { canWin, getRiichiDiscards } from '../core/gameEngine';
-import { isTerminalOrHonor } from '../core/tiles';
-import type { ClaimResult } from '../core/gameEngine';
-
-type Difficulty = 'easy' | 'medium' | 'hard';
-
-// ─── 打牌决策 ─────────────────────────────────────────────────
-
-/**
- * 选择要打出的牌（返回tile.id）
- * 核心策略：选择打出后向听数最小的牌
- */
-export function chooseTileToDiscard(
-  state: GameState,
-  playerIndex: number
-): string {
-  const player = state.players[playerIndex];
-  const difficulty = player.difficulty ?? 'easy';
-  const drawnTile = state.drawnTile;
-
-  // 构建14张手牌（含摸牌）
-  const allTiles: Tile[] = [...player.hand, ...(drawnTile ? [drawnTile] : [])];
-  const allCodes = allTiles.map(t => t.code);
-
-  if (player.isRiichi) return drawnTile?.id ?? '';
-  if (allTiles.length === 0) return '';
-
-  // 对每张牌计算打出后的向听数
-  type Option = { tileId: string; shanten: number; score: number };
-  const options: Option[] = [];
-
-  for (const tile of allTiles) {
-    const remaining = allCodes.filter((_, i) => allTiles[i].id !== tile.id);
-    const shanten = calculateShanten(remaining, player.melds);
-    const score = difficulty === 'easy' ? 0 : getTileValue(tile.code, difficulty, state, playerIndex);
-    options.push({ tileId: tile.id, shanten, score });
-  }
-
-  // Minimize shanten first. On ties discard the least valuable tile.
-  options.sort((a, b) => a.shanten - b.shanten || a.score - b.score);
-  return options[0].tileId;
-}
-
-/**
- * 计算一张牌的"价值"（越高越不想打）
- */
-function getTileValue(code: TileCode, difficulty: Difficulty, state: GameState, playerIndex: number): number {
-  let value = 0;
-
-  // 中级：幺九字牌价值低（防守时优先打）
-  if (isTerminalOrHonor(code)) value -= 5;
-
-  // 同向听时先比较未覆盖的立直家数，再比较牌的进攻价值。
-  if (difficulty === 'hard') {
-    for (const opponent of state.players) {
-      if (opponent.id === playerIndex || !opponent.isRiichi) continue;
-      if (!opponent.discards.some(t => t.code === code)) value += 10;
-    }
-  }
-
-  return value;
-}
-
-// ─── 荣和决策 ────────────────────────────────────────────────
-
-export function shouldRon(
-  state: GameState,
-  playerIndex: number,
-  discardCode: TileCode,
-  fromPlayerIndex: number
-): boolean {
-  const player = state.players[playerIndex];
-  const hand13 = player.hand.map(t => t.code);
-
-  return canWin([...hand13, discardCode], player, state.roundWind, 'ron', state, fromPlayerIndex);
-}
-
-// ─── 碰/杠决策 ──────────────────────────────────────────────
-
-export function shouldPon(
-  state: GameState,
-  playerIndex: number,
-  discardCode: TileCode
-): boolean {
-  const player = state.players[playerIndex];
-  const difficulty = player.difficulty ?? 'easy';
-  const hand13 = player.hand.map(t => t.code);
-
-  if (!canPon(hand13, discardCode)) return false;
-
-  // 初级：总是碰（如果能减少向听数）
-  if (difficulty === 'easy') {
-    const beforeShanten = calculateShanten(hand13, player.melds);
-    let removed = 0;
-    const handAfter: TileCode[] = [];
-    for (const c of hand13) {
-      if (c === discardCode && removed < 2) { removed++; continue; }
-      handAfter.push(c);
-    }
-    const afterShanten = calculateShanten(handAfter, player.melds.length + 1);
-    return afterShanten <= beforeShanten;
-  }
-
-  // 中/高级：更谨慎
-  const beforeShanten = calculateShanten(hand13, player.melds);
-  let removed = 0;
-  const handAfter: TileCode[] = [];
-  for (const c of hand13) {
-    if (c === discardCode && removed < 2) { removed++; continue; }
-    handAfter.push(c);
-  }
-  const afterShanten = calculateShanten(handAfter, player.melds.length + 1);
-
-  // 只有能减少向听数时才碰
-  return afterShanten < beforeShanten;
-}
-
-export function shouldMinkan(
-  state: GameState,
-  playerIndex: number,
-  discardCode: TileCode
-): boolean {
-  const player = state.players[playerIndex];
-  if (!state.wall.length || state.kanDrawsLeft <= 0 ||
-      !canMinkan(player.hand.map(t => t.code), discardCode)) return false;
-  // 简化：总是不明杠（避免复杂性，实际中级/高级可能不杠）
-  return player.difficulty === 'easy';
-}
-
-// ─── 吃牌决策 ────────────────────────────────────────────────
-
-export function chooseChi(
-  state: GameState,
-  playerIndex: number,
-  discardCode: TileCode
-): TileCode[] | null {
-  const player = state.players[playerIndex];
-  const difficulty = player.difficulty ?? 'easy';
-  const hand13 = player.hand.map(t => t.code);
-
-  const combos = getChiCombinations(hand13, discardCode);
-  if (combos.length === 0) return null;
-
-  // 检查吃后能否打牌（向听数变化）
-  const beforeShanten = calculateShanten(hand13, player.melds);
-
-  let bestCombo: TileCode[] | null = null;
-  let bestShanten = beforeShanten;
-
-  for (const combo of combos) {
-    const handAfter: TileCode[] = [...hand13];
-    for (const c of combo) {
-      const idx = handAfter.indexOf(c);
-      if (idx >= 0) handAfter.splice(idx, 1);
-    }
-    const afterShanten = calculateShanten(handAfter, player.melds.length + 1);
-    if (afterShanten < bestShanten) {
-      bestShanten = afterShanten;
-      bestCombo = combo;
-    }
-  }
-
-  // 初级：向听数减少就吃
-  if (difficulty === 'easy' && bestCombo) return bestCombo;
-
-  // 中/高级：只有明显减少才吃
-  if (difficulty !== 'easy' && bestShanten < beforeShanten - 1) return bestCombo;
-
-  return null;
-}
-
-// ─── 立直决策 ────────────────────────────────────────────────
-
-export function shouldRiichi(
-  state: GameState,
-  playerIndex: number
-): boolean {
-  return getRiichiDiscards(state, playerIndex).length > 0;
-}
-
-/**
- * 选择立直时打出的牌（打出后仍然听牌的牌）
- */
-export function chooseRiichiDiscard(state: GameState, playerIndex: number): string | null {
-  const options = getRiichiDiscards(state, playerIndex);
-  if (state.players[playerIndex].difficulty === 'hard') {
-    options.sort((a, b) => getTileValue(a.code, 'hard', state, playerIndex)
-      - getTileValue(b.code, 'hard', state, playerIndex));
-  }
-  return options[0]?.id ?? null;
-}
-
-// ─── 暗杠/加杠决策 ──────────────────────────────────────────
-
-export function shouldAnkan(state: GameState, playerIndex: number): TileCode | null {
-  const player = state.players[playerIndex];
-  const allCodes = [...player.hand.map(t => t.code), state.drawnTile?.code].filter(Boolean) as TileCode[];
-  const options = getAnkanOptions(allCodes);
-
-  if (options.length === 0) return null;
-
-  // 立直状态下：只有确认等待牌未改变时才能暗杠（简化：立直时不暗杠）
-  if (player.isRiichi) return null;
-
-  // 初级：总是暗杠
-  if (player.difficulty === 'easy') return options[0];
-
-  // 中/高级：暗杠后向听数不增加才杠
-  return options[0];
-}
-
-export function shouldKakan(state: GameState, playerIndex: number): TileCode | null {
-  const player = state.players[playerIndex];
-  const allCodes = [...player.hand.map(t => t.code), state.drawnTile?.code].filter(Boolean) as TileCode[];
-  const options = getKakanOptions(allCodes, player.melds);
-
-  return options.length > 0 ? options[0] : null;
-}
-
-// ─── CPU主决策函数 ────────────────────────────────────────────
+// Engine adapter. Strategic code receives only AIView and engine-authorized moves.
+import type { GameState } from '../types/mahjong';
+import { getAvailableActionsForTurn, type ClaimResult } from '../core/gameEngine';
+import { publicView, type AIView } from './view';
+import { rankDiscards, type Ranking } from './ukeire';
+import { claim, declare, forbiddenAfterCall, kan } from './policy';
 
 export interface CPUDecision {
   action: 'discard' | 'tsumo' | 'riichi' | 'ankan' | 'kakan';
   tileId?: string;
-  tileCode?: TileCode;
+  tileCode?: number;
 }
 
-/**
- * CPU自己回合的决策
- */
-export function decideCPUTurn(state: GameState, playerIndex: number): CPUDecision {
-  const player = state.players[playerIndex];
-  const drawnTile = state.drawnTile;
-  const allCodes = [...player.hand.map(t => t.code), drawnTile?.code].filter(Boolean) as TileCode[];
-
-  // 1. 检查自摸
-  if (drawnTile && canWin(allCodes, player, state.roundWind, 'tsumo', state)) {
-    return { action: 'tsumo' };
-  }
-
-  if (player.isRiichi && drawnTile) {
-    return { action: 'discard', tileId: drawnTile.id };
-  }
-
-  if (drawnTile && state.wall.length && state.kanDrawsLeft > 0) {
-    const kakanCode = shouldKakan(state, playerIndex);
-    if (kakanCode !== null) return { action: 'kakan', tileCode: kakanCode };
-    const ankanCode = shouldAnkan(state, playerIndex);
-    if (ankanCode !== null) return { action: 'ankan', tileCode: ankanCode };
-  }
-
-  const riichiDiscard = chooseRiichiDiscard(state, playerIndex);
-  if (riichiDiscard) return { action: 'riichi', tileId: riichiDiscard };
-
-  // 5. 打牌
-  const discardId = chooseTileToDiscard(state, playerIndex);
-  return { action: 'discard', tileId: discardId };
+function viewForTurn(state: GameState, seat: number) {
+  const actions = state.availableActions.length ? state.availableActions : getAvailableActionsForTurn(state,seat);
+  return publicView(state,seat,actions);
 }
 
-/**
- * CPU对他人打牌的响应
- */
-export function decideCPUClaim(
-  state: GameState,
-  playerIndex: number,
-  discardCode: TileCode,
-  fromPlayerIndex: number
-): ClaimResult {
-  // 1. 荣和（最高优先级）
-  if (shouldRon(state, playerIndex, discardCode, fromPlayerIndex)) {
-    return { type: 'ron', playerIndex };
-  }
+function rank(v: AIView) {
+  const last = v.self.melds.at(-1);
+  const forbidden = !v.draw && last ? forbiddenAfterCall(last) : [];
+  return rankDiscards(v,v.draw ? [...v.self.hand,v.draw] : v.self.hand,v.self.melds,forbidden);
+}
 
-  // 2. 明杠
-  if (shouldMinkan(state, playerIndex, discardCode)) {
-    return { type: 'minkan', playerIndex };
-  }
+export function chooseTileToDiscard(state: GameState, seat: number) {
+  const v = viewForTurn(state,seat);
+  if (v.self.isRiichi) return v.draw?.id ?? '';
+  return rank(v).candidates[0]?.tile.id ?? '';
+}
 
-  // 3. 碰
-  if (shouldPon(state, playerIndex, discardCode)) {
-    return { type: 'pon', playerIndex };
-  }
+export function chooseRiichiDiscard(state: GameState, seat: number) {
+  const v = viewForTurn(state,seat);
+  const ranking = rank(v);
+  return declare(v,ranking) ? ranking.candidates[0].tile.id : null;
+}
 
-  // 4. 吃（只有上家的牌）
-  const isKamicha = fromPlayerIndex === (playerIndex + 3) % 4;
-  if (isKamicha) {
-    const chiCombo = chooseChi(state, playerIndex, discardCode);
-    if (chiCombo) {
-      return { type: 'chi', playerIndex, combo: chiCombo };
-    }
+export function decideCPUTurn(state: GameState, seat: number, debug?: (r: Ranking)=>void): CPUDecision {
+  const v = viewForTurn(state,seat);
+  if (v.actions.some(a=>a.type==='tsumo')) return {action:'tsumo'};
+  if (v.self.isRiichi && v.draw) return {action:'discard',tileId:v.draw.id};
+  for (const action of ['kakan','ankan'] as const) {
+    const tileCode = kan(v,action);
+    if (tileCode) return {action,tileCode};
   }
+  const ranking = rank(v);
+  debug?.(ranking);
+  const tileId = ranking.candidates[0]?.tile.id;
+  return { action:declare(v,ranking) ? 'riichi' : 'discard',tileId };
+}
 
-  // 5. 跳过
-  return { type: 'skip', playerIndex };
+export function decideCPUClaim(state: GameState, seat: number, code: number, from: number): ClaimResult {
+  if (from===seat || state.lastDiscardPlayer!==from) return {type:'skip',playerIndex:seat};
+  return claim(publicView(state,seat,state.pendingActions[seat]),code);
 }
