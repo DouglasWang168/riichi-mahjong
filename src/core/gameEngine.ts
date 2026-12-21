@@ -735,7 +735,8 @@ export function applyWin(
     }),
   }));
   candidates.sort((a, b) => b.payments[winnerIndex] - a.payments[winnerIndex] || b.han - a.han || b.fu - a.fu);
-  const { yakuList, han, fu, scoreInfo, payments, doraCount, uraDoraCount } = candidates[0];
+  const { yakuList, han, fu, fuDetails, scoreInfo, payments,
+    doraCount, indicatorDoraCount, akaDoraCount, uraDoraCount } = candidates[0];
 
   // 应用点数变化
   for (let i = 0; i < 4; i++) {
@@ -755,7 +756,10 @@ export function applyWin(
     fu,
     baseScore: scoreInfo.baseScore,
     payments,
+    fuDetails,
     doraCount,
+    indicatorDoraCount,
+    akaDoraCount,
     uraDoraCount,
     doraIndicators: ns.doraIndicators,
     uraDoraIndicators,

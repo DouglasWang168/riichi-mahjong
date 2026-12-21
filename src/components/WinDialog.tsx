@@ -75,10 +75,16 @@ const WinResultPanel: React.FC<{
               </span>
             </div>
           ))}
-          {result.doraCount > 0 && (
+          {result.indicatorDoraCount > 0 && (
             <div className="yaku-item">
-              <span className="yaku-name">宝牌</span>
-              <span className="yaku-han">{result.doraCount}番</span>
+              <span className="yaku-name">指示宝牌</span>
+              <span className="yaku-han">{result.indicatorDoraCount}番</span>
+            </div>
+          )}
+          {result.akaDoraCount > 0 && (
+            <div className="yaku-item">
+              <span className="yaku-name">赤宝牌</span>
+              <span className="yaku-han">{result.akaDoraCount}番</span>
             </div>
           )}
           {result.uraDoraCount > 0 && (
@@ -96,6 +102,13 @@ const WinResultPanel: React.FC<{
             {result.isMangan && (result.fu ? ` · ${result.han}番 ${result.fu}符` : ' · 不计番符')}
           </div>
         </div>
+
+        {result.fuDetails.length > 0 && (
+          <div className="fu-details" aria-label="符数明细">
+            <strong>符数明细</strong>
+            {result.fuDetails.map((line,i) => <span key={i}>{line}</span>)}
+          </div>
+        )}
 
         {/* 宝牌展示 */}
         {result.doraIndicators.length > 0 && (

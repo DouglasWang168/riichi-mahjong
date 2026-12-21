@@ -3,7 +3,7 @@
 // ============================================================
 import type { TileCode, Meld, PlayerState, YakuResult, WinType, Wind, MentsuBlock } from '../types/mahjong';
 import {
-  isTerminalOrHonor, isDragon, isWind, windToCode, countDoraCodes
+  isTerminalOrHonor, isDragon, isWind, windToCode, countDoraCodes, getTileShort
 } from './tiles';
 import { getWinningDecompositions, getWaitType, type DecompState } from './handAnalyzer';
 
@@ -26,15 +26,15 @@ export function calculateFu(
 ): FuResult {
   const hand14 = [...hand13, winTile];
 
-  // 七对子固定25符
+  // 七对子固定 25 符
   if (yakuList.some(y => y.name === 'chiitoitsu')) {
-    return { fu: 25, detail: ['七对子固定25符'] };
+    return { fu: 25, detail: ['七对子固定 25 符'] };
   }
 
   // 平和+自摸=20符
   const hasPinfu = yakuList.some(y => y.name === 'pinfu');
   if (hasPinfu && winType === 'tsumo') {
-    return { fu: 20, detail: ['平和自摸20符'] };
+    return { fu: 20, detail: ['平和自摸固定 20 符'] };
   }
 
   const decomps = selected ? [selected] : getWinningDecompositions(hand14, melds, winTile, winType);
@@ -44,32 +44,33 @@ export function calculateFu(
   let bestDetail: string[] = [];
 
   for (const decomp of decomps) {
-    const detail = ['基本符20'];
+    const detail = ['底符 20'];
     let fu = 20;
     if (winType === 'ron' && melds.every(m => m.type === 'ankan')) {
       fu += 10;
-      detail.push('门清荣和+10');
+      detail.push('门清荣和 +10');
     }
 
     // 摸和+2
     if (winType === 'tsumo') {
       fu += 2;
-      detail.push('自摸+2');
+      detail.push('自摸 +2');
     }
 
     // 雀头符
     const jantai = decomp.jantai;
-    if (isDragon(jantai)) { fu += 2; detail.push(`${jantai}对子+2`); }
+    if (isDragon(jantai)) { fu += 2; detail.push(`${getTileShort(jantai)}雀头 +2`); }
     if (isWind(jantai)) {
-      if (jantai === windToCode(player.wind)) { fu += 2; detail.push('自风对子+2'); }
-      if (jantai === windToCode(roundWind)) { fu += 2; detail.push('场风对子+2'); }
+      if (jantai === windToCode(player.wind)) { fu += 2; detail.push(`自风${getTileShort(jantai)}雀头 +2`); }
+      if (jantai === windToCode(roundWind)) { fu += 2; detail.push(`场风${getTileShort(jantai)}雀头 +2`); }
     }
 
     // 待牌符
     const waitType = getWaitType(decomp, winTile);
     if (waitType === 'tanki' || waitType === 'kanchan' || waitType === 'penchan') {
       fu += 2;
-      detail.push(`${waitType}+2`);
+      const label = { tanki: '单骑', kanchan: '嵌张', penchan: '边张' }[waitType];
+      detail.push(`${label}等${getTileShort(winTile)} +2`);
     }
 
     // 面子符
@@ -77,12 +78,16 @@ export function calculateFu(
       const mFu = getMentsuFu(m);
       if (mFu > 0) {
         fu += mFu;
-        detail.push(`${m.type}+${mFu}`);
+        const kind = m.type === 'kantsu' ? '杠' : '刻';
+        detail.push(`${getTileShort(m.codes[0])}${m.isOpen ? '明' : '暗'}${kind} +${mFu}`);
       }
     }
 
     // 取整到10的倍数（向上取整）
-    fu = Math.max(30, Math.ceil(fu / 10) * 10);
+    const raw = fu;
+    fu = Math.max(30, Math.ceil(raw / 10) * 10);
+    if (raw === 20) detail.push('副露荣和最低 30 符');
+    else if (raw !== fu) detail.push(`${raw} 符进位至 ${fu} 符`);
 
     if (fu > best) {
       best = fu;
@@ -214,7 +219,7 @@ export function computeWinResult(params: {
   allTiles: TileCode[];
   akaDora?: number;
   selected?: DecompState;
-}): { han: number; fu: number; payments: number[]; scoreInfo: ScoreInfo; doraCount: number; uraDoraCount: number } {
+}) {
   const { hand13, winTile, melds, player, roundWind, winType, loserIndex,
     dealerIndex, honba, riichiSticks, doraIndicators, uraDoraIndicators,
     yakuList, allTiles } = params;
@@ -222,14 +227,17 @@ export function computeWinResult(params: {
   const isDealer = player.id === dealerIndex;
 
   const yakuman = yakuList.reduce((n, y) => n + (y.isYakuman ? y.yakumanMultiplier : 0), 0);
-  const fu = yakuman ? 0 : calculateFu(hand13, winTile, melds, player, roundWind, winType, yakuList, params.selected).fu;
+  const { fu, detail: fuDetails } = yakuman ? { fu: 0, detail: [] }
+    : calculateFu(hand13, winTile, melds, player, roundWind, winType, yakuList, params.selected);
 
-  const doraCount = yakuman ? 0 : countDoraCodes(allTiles, doraIndicators) + (params.akaDora ?? 0);
+  const akaDoraCount = yakuman ? 0 : (params.akaDora ?? 0);
+  const indicatorDoraCount = yakuman ? 0 : countDoraCodes(allTiles, doraIndicators);
+  const doraCount = indicatorDoraCount + akaDoraCount;
   const uraDoraCount = !yakuman && player.isRiichi ? countDoraCodes(allTiles, uraDoraIndicators) : 0;
   const han = yakuman ? 13 * yakuman : yakuList.reduce((n, y) => n + y.han, 0) + doraCount + uraDoraCount;
   const scoreInfo = calculateScore(han, fu, isDealer, yakuman);
   const payments = calculatePayments(
     scoreInfo, winType, player.id, loserIndex, isDealer, honba, riichiSticks, dealerIndex
   );
-  return { han, fu, payments, scoreInfo, doraCount, uraDoraCount };
+  return { han, fu, fuDetails, payments, scoreInfo, doraCount, indicatorDoraCount, akaDoraCount, uraDoraCount };
 }

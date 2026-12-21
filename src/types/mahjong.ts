@@ -169,6 +169,9 @@ export interface WinResult {
   fu: number;
   baseScore: number;
   payments: number[];   // 各玩家点数变化（正=获得，负=支付）
+  fuDetails: string[];
+  indicatorDoraCount: number;
+  akaDoraCount: number;
   doraCount: number;
   uraDoraCount: number;
   doraIndicators: Tile[];

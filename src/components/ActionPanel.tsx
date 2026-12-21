@@ -7,6 +7,8 @@ import { tileName } from '../core/discardAdvisor';
 import { getTileShort } from '../core/tiles';
 
 interface ActionPanelProps {
+  riichiMode: boolean;
+  setRiichiMode: (active: boolean) => void;
   gameState: GameState;
   onDiscard: (tileId: string) => void;
   onTsumo: () => void;
@@ -23,12 +25,11 @@ interface ActionPanelProps {
 
 const ActionPanel: React.FC<ActionPanelProps> = ({
   gameState, onDiscard, onTsumo, onRon, onRiichi, onChi, onPon, onMinkan,
-  onAnkan, onKakan, onSkip, selectedTileId
+  onAnkan, onKakan, onSkip, selectedTileId, riichiMode, setRiichiMode
 }) => {
   const { phase, players, currentPlayerIndex, waitingForPlayers, availableActions, pendingActions } = gameState;
   const player = players[0]; // 玩家始终是index 0
   const [showChiOptions, setShowChiOptions] = useState(false);
-  const [riichiMode, setRiichiMode] = useState(false);
 
   const isPlayerTurn = phase === 'player_turn' && currentPlayerIndex === 0;
   const isMeldDiscard = phase === 'meld_discard' && currentPlayerIndex === 0;

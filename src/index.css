@@ -844,3 +844,81 @@ button.tile-wrapper:focus-visible, .discard-hint-bar:focus-visible { outline: 2p
   .discard-steps { gap: 5px; font-size: 12px; }
   .btn-discard { min-width: 125px; }
 }
+
+/* 对局偏好、牌值与计分说明 */
+.play-options, .play-options label { display: flex; align-items: center; }
+.play-options { gap: 20px; margin-left: auto; margin-right: 24px; font-size: 14px; color: #e2eddc; }
+.play-options label { gap: 7px; cursor: pointer; }
+.play-options select {
+  padding: 4px 7px;
+  border: 1px solid #609379;
+  border-radius: 5px;
+  background: #143e2b;
+  color: #ffdc89;
+  font: inherit;
+  cursor: pointer;
+}
+.play-options input { width: 16px; height: 16px; accent-color: #ffce69; }
+.route-notes { display: block; color: #ffdf95; margin-top: 3px; }
+.fu-details {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 9px 10px;
+  margin-bottom: 12px;
+  border-block: 1px solid #ffffff26;
+  font-size: 14px;
+  color: #d9ead6;
+}
+.fu-details strong { color: #ffdf95; }
+@media (max-width: 560px) {
+  .app-title { display: none; }
+  .app-header { padding-inline: 8px; }
+  .play-options { font-size: 13px; gap: 12px; margin: 0; }
+  .play-options label { gap: 4px; }
+  .btn-menu { padding-inline: 8px; font-size: 13px; }
+}
+
+/* 大屏按可用高度和宽度中较小的一项放大，弹窗内仍用紧凑牌面。 */
+@media (min-width: 1380px) and (min-height: 880px) {
+  .game-board {
+    --label-size: clamp(14px, min(1vw, 1.5vh), 21px);
+    --tile-w: clamp(50px, min(3.7vw, 6vh), 96px);
+    --tile-h: calc(var(--tile-w) * 1.39);
+    --tile-sm-w: clamp(32px, min(2.5vw, 3.6vh), 60px);
+    --tile-sm-h: calc(var(--tile-sm-w) * 1.38);
+  }
+  .tile-num { font-size: calc(var(--tile-w) * .49); }
+  .tile-suit { font-size: calc(var(--tile-w) * .27); }
+  .tile-honor { font-size: calc(var(--tile-w) * .56); }
+  .tile-small .tile-num { font-size: calc(var(--tile-sm-w) * .49); }
+  .tile-small .tile-suit { font-size: calc(var(--tile-sm-w) * .31); }
+  .tile-small .tile-honor { font-size: calc(var(--tile-sm-w) * .56); }
+  .discard-left, .discard-right { grid-template-columns: repeat(6,var(--tile-sm-w)); }
+  .center-col-side { min-width: calc(7 * var(--tile-sm-w)); gap: 6px; }
+  .river-row-middle { gap: 1.5vw; }
+  .river-info-center { max-width: none; }
+  .round-info { display: flex; align-items: baseline; justify-content: center; gap: 10px; }
+  .honba-info:empty { display: none; }
+  .info-panel { min-width: calc(7 * var(--tile-sm-w) + 60px); }
+  .dora-tiles { flex-wrap: nowrap; justify-content: center; }
+  .cpu-hand-left, .cpu-hand-right { flex-wrap: nowrap; min-height: 0; }
+  .tile-vertical { flex-shrink: 1; }
+  .board-center:has(:is(.discard-top, .discard-bottom) .river-slot:nth-child(13))
+    :is(.center-row-top, .center-row-bottom) {
+    --tile-sm-w: clamp(22px, calc(6.4vh - 37px), 60px);
+    --tile-sm-h: calc(var(--tile-sm-w) * 1.38);
+  }
+  .side-cpu-name { max-width: none; }
+  .round-label { font-size: calc(1.4 * var(--label-size)); }
+  .side-cpu-info, .side-cpu-name, .cpu-info, .wall-count, .honba-info, .dora-label,
+  .score-table, .turn-indicator, .last-discard, .player-status, .discard-hint-bar,
+  .action-group .btn, .discard-steps, .hint { font-size: var(--label-size); }
+  .board-center .meld-label, .river-claimed, .log-entry, .tile-hint-badge, .badge-riichi {
+    font-size: calc(.87 * var(--label-size));
+  }
+  .hint-slot { height: calc(2.9 * var(--label-size)); }
+  .game-log { height: calc(3.8 * var(--label-size)); }
+  .win-dialog { --tile-sm-w: 30px; --tile-sm-h: 42px; }
+}

@@ -2,6 +2,7 @@ import type { GameState, Tile } from '../types/mahjong';
 import { publicView } from '../ai/view';
 import { forbiddenAfterCall } from '../ai/policy';
 import { rankDiscards, ukeire } from '../ai/ukeire';
+import { explainRoutes, ronPreview } from './hintValue';
 import { Shape } from './shape';
 import { getTileShort } from './tiles';
 
@@ -33,7 +34,8 @@ export function getDiscardAdvice(state: GameState) {
   const threats = foes.filter((p) => p.riichi || (view.remaining < 20 && p.open >= 2));
   function describe(option: typeof best) {
     // The CPU skips ukeire for slower defensive choices. The player still needs the real count.
-    const remaining = tiles.filter((t) => t.id !== option.tile.id).map((t) => t.code);
+    const kept = tiles.filter((t) => t.id !== option.tile.id);
+    const remaining = kept.map((t) => t.code);
     const { draws, outs } = ukeire(new Shape(remaining, self.melds.length), seen, option.shanten);
     const safety = !threats.length
       ? '暂无立直或晚巡多副露对手'
@@ -46,6 +48,8 @@ export function getDiscardAdvice(state: GameState) {
             : '估计风险较高';
     return {
       ...option,
+      routes: explainRoutes(view, kept, option.tile),
+      ron: option.shanten === 0 ? ronPreview(view, kept, option.tile, draws, state.doraIndicators) : null,
       outs,
       safety,
       loss: lost(option.tile),

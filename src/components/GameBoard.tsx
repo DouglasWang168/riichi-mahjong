@@ -21,8 +21,9 @@ const WIND_CN: Record<string, string> = { east: '东', south: '南', west: '西'
 const GameBoard: React.FC = () => {
   const { state, playerDiscard, playerTsumo, playerRon, playerRiichi,
     playerChi, playerPon, playerMinkan, playerAnkan, playerKakan,
-    playerSkip, nextRound, restartGame } = useGameStore();
+    playerSkip, nextRound, restartGame, doubleClickDiscard } = useGameStore();
 
+  const [riichiMode, setRiichiMode] = useState(false);
   const [selectedTileId, setSelectedTileId] = useState<string | undefined>();
 
   // 音效
@@ -53,7 +54,7 @@ const GameBoard: React.FC = () => {
     if (!isP0Turn && !isP0MeldDiscard) return;
     if (p0.isRiichi && tileId !== state.drawnTile?.id) return;
     resumeAudio(); // 保证 AudioContext 激活
-    setSelectedTileId(prev => prev === tileId ? undefined : tileId);
+    setSelectedTileId(prev => (!doubleClickDiscard || riichiMode) && prev === tileId ? undefined : tileId);
   };
 
   const handleDiscard = (tileId: string) => {
@@ -75,7 +76,10 @@ const GameBoard: React.FC = () => {
     return (
       <button key={tile.id} type="button" className="tile-wrapper"
         aria-label={tileName(tile)} aria-pressed={selected} disabled={!enabled}
-        onClick={() => handleTileClick(tile.id)}>
+        onClick={() => handleTileClick(tile.id)}
+        onDoubleClick={() => {
+          if (enabled && selected && doubleClickDiscard && !riichiMode) handleDiscard(tile.id);
+        }}>
         {isHint && <span className="tile-hint-badge">荐</span>}
         <TileComp tile={tile} selected={selected}
           className={[drawn && 'tile-drawn', enabled && 'tile-clickable', tile.isAka && 'tile-aka',
@@ -219,6 +223,8 @@ const GameBoard: React.FC = () => {
 
         {/* 操作按钮 */}
         <ActionPanel
+          riichiMode={riichiMode}
+          setRiichiMode={setRiichiMode}
           gameState={state}
           onDiscard={handleDiscard}
           onTsumo={playerTsumo}

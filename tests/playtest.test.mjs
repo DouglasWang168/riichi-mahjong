@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createElement as h } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer } from 'vite';
-import { G, ready, turn, tiles, createTile } from './fixtures.mjs';
+import { A, G, useGameStore, ready, turn, tiles, createTile } from './fixtures.mjs';
 const { getDiscardAdvice } = await import('../src/core/discardAdvisor.ts');
 const { publicView } = await import('../src/ai/view.ts');
 
@@ -140,4 +140,150 @@ test('discard confirmation stays disabled until a real tile is selected', () => 
   assert.match(render(undefined), /btn-discard" disabled/);
   assert.match(render('stale-id'), /btn-discard" disabled/);
   assert.match(render(gameState.drawnTile.id), /确认打出 北/);
+});
+
+test('dealer tsumo with pon of White and a red five shows raw fu, rounding and individual bonuses', () => {
+  const s = turn([16, 17, 21, 22, 23, 34, 35, 36, 42, 42], 18);
+  const group = tiles([51, 51, 51]);
+  s.players[0].melds = [{ type: 'pon', tiles: group, calledFrom: 2, calledTile: group[0] }];
+  s.players[0].hand[6].isAka = true;
+  s.doraIndicators = tiles([11]);
+  const gameState = G.applyWin(s, 0, 'tsumo');
+  const r = gameState.winResult;
+  assert.deepEqual([r.han, r.fu, r.akaDoraCount, r.indicatorDoraCount], [2, 30, 1, 0]);
+  assert.deepEqual(r.payments, [3000, -1000, -1000, -1000]);
+  assert.deepEqual(r.fuDetails, ['底符 20', '自摸 +2', '白明刻 +4', '26 符进位至 30 符']);
+  const markup = html(WinDialog, { gameState });
+  for (const label of [...r.fuDetails, '赤宝牌']) assert.ok(markup.includes(label));
+  assert.doesNotMatch(markup, /指示宝牌/);
+
+  s.doraIndicators = tiles([34]);
+  const both = G.applyWin(s, 0, 'tsumo');
+  const b = both.winResult;
+  assert.deepEqual([b.han, b.doraCount, b.akaDoraCount, b.indicatorDoraCount], [3, 2, 1, 1]);
+  assert.match(html(WinDialog, { gameState: both }), /指示宝牌.*赤宝牌/);
+});
+
+test('double East is a two-han opportunity, not a guaranteed yaku for a pair', () => {
+  const s = turn([41, 41, 11, 12, 13, 21, 22, 23, 34, 35, 36, 42, 42], 19);
+  const advice = getDiscardAdvice(s);
+  assert.equal(advice.pick.tile.code, 19);
+  const markup = html(Hint, { advice });
+  assert.match(markup, /连风东（自风＋场风）保留对子.*2番/);
+  assert.match(advice.pick.ron, /东：自风、场风 3,?900 点/);
+  assert.match(advice.pick.ron, /南：无役/);
+  assert.match(advice.alternative.routes.join(), /拆对/);
+  s.players[0].discards = tiles([42]);
+  assert.match(getDiscardAdvice(s).pick.ron, /振听/);
+});
+
+test('discarding lone double East explains the lost potential and the faster route', () => {
+  const s = turn(ready, 41);
+  const advice = getDiscardAdvice(s);
+  assert.equal(advice.pick.tile.code, 41);
+  assert.match(advice.pick.routes.join(), /连风东.*舍去.*2番/);
+  assert.match(advice.alternative.routes.join(), /保留单张.*2番/);
+  assert.ok(advice.pick.shanten < advice.alternative.shanten);
+  s.players[2].discards = tiles([41, 41]);
+  assert.match(getDiscardAdvice(s).pick.routes.join(), /无法再成刻/);
+});
+
+const kanBase = [11, 12, 13, 21, 22, 23, 34, 35, 26, 42];
+const wall = [11, 12, 13, 14, 15, 16, 17, 18, 19, 21];
+for (const difficulty of ['easy', 'medium', 'hard']) {
+  for (const [type, code, hand] of [
+    ['chi', 36, [12, 13, 14, 22, 23, 24, 34, 35, 15, 15, 26, 26, 42]],
+    ['pon', 51, [11, 12, 13, 21, 22, 23, 34, 35, 51, 51, 26, 26, 42]],
+    ['minkan', 51, [51, 51, 51, ...kanBase]],
+    ['ron', 18, ready],
+  ]) {
+    test(difficulty + ' CPU chooses and resolves ' + type, () => {
+      const s = turn([14, 15, 16, 17, 18, 19, 24, 25, 27, 28, 29, 31, 32], code);
+      s.players[1].hand = tiles(hand);
+      s.players[1].difficulty = difficulty;
+      s.players[1].isRiichi = type === 'ron';
+      s.wall = tiles(wall);
+      const pending = G.applyDiscard(s, 0, s.drawnTile.id);
+      const claim = A.decideCPUClaim(pending, 1, code, 0);
+      assert.equal(claim.type, type);
+      const n = G.resolveAllClaims(pending, [claim]);
+      if (type === 'ron') {
+        assert.equal(n.phase, 'win');
+        assert.equal(n.winResult.winner, 1);
+        assert.equal(n.winResult.loser, 0);
+        assert.equal(n.winResult.winTile.id, s.drawnTile.id);
+        assert.deepEqual(n.winResult.payments, [-1300, 1300, 0, 0]);
+        return;
+      }
+      const m = n.players[1].melds[0];
+      assert.equal(m.type, type);
+      assert.equal(m.calledTile.id, s.drawnTile.id);
+      assert.equal(m.tiles.length, type === 'minkan' ? 4 : 3);
+      assert.ok(claimedDiscards(n.players).has(s.drawnTile.id));
+      assert.match(html(Meld, { meld: m, ownerWind: 'south', small: true }), /来自东家/);
+      assert.equal(n.currentPlayerIndex, 1);
+      assert.equal(n.phase, type === 'minkan' ? 'player_turn' : 'meld_discard');
+      if (type === 'minkan') assert.ok(n.isKanDraw && n.drawnTile);
+    });
+  }
+  for (const type of ['ankan', 'kakan']) {
+    test(difficulty + ' CPU chooses ' + type + ' and draws a replacement', () => {
+      const s = turn(type === 'ankan' ? [51, 51, 51, ...kanBase] : kanBase, 51, 1);
+      s.wall = tiles(wall);
+      s.players[1].difficulty = difficulty;
+      if (type === 'kakan') {
+        const group = tiles([51, 51, 51]);
+        s.players[1].melds = [{ type: 'pon', tiles: group, calledTile: group[0], calledFrom: 3 }];
+        s.players[0].discards = [group[0]];
+      }
+      s.availableActions = G.getAvailableActionsForTurn(s, 1);
+      const decision = A.decideCPUTurn(s, 1);
+      assert.equal(decision.action, type);
+      const n = (type === 'ankan' ? G.applyAnkan : G.applyKakan)(s, 1, decision.tileCode);
+      const m = n.players[1].melds[0];
+      assert.equal(m.type, type);
+      assert.equal(m.tiles.length, 4);
+      assert.equal(claimedDiscards(n.players).size, type === 'kakan' ? 1 : 0);
+      assert.ok(n.isKanDraw && n.drawnTile);
+      assert.equal(n.wall.length, s.wall.length - 1);
+    });
+  }
+}
+
+test('speed changes replace the pending timer and never time out a human claim', (t) => {
+  const jobs = new Map();
+  let next = 0;
+  const original = globalThis.window;
+  globalThis.window = {
+    setTimeout: (fn, delay) => {
+      jobs.set(++next, delay);
+      return next;
+    },
+    clearTimeout: (id) => jobs.delete(id),
+  };
+  const store = useGameStore.getState();
+  t.after(() => {
+    store.stopAutoPlay();
+    useGameStore.setState(store, true);
+    if (original === undefined) delete globalThis.window;
+    else globalThis.window = original;
+  });
+  assert.equal(store.cpuSpeed, 1);
+  assert.equal(store.doubleClickDiscard, false);
+  useGameStore.setState({ state: turn(ready, 41, 1) });
+  for (const speed of [1, 2, 4]) {
+    store.setCpuSpeed(speed);
+    assert.deepEqual([...jobs.values()], [1200 / speed]);
+  }
+  const s = turn(ready, 51, 1);
+  s.players[0].hand = tiles([51, 51, ...ready.slice(0, 11)]);
+  const pending = G.applyDiscard(s, 1, s.drawnTile.id);
+  assert.ok(pending.waitingForPlayers[0]);
+  useGameStore.setState({ state: pending });
+  store.setCpuSpeed(4);
+  assert.equal(jobs.size, 0);
+  store.setDoubleClickDiscard(true);
+  store.restartGame();
+  assert.equal(useGameStore.getState().doubleClickDiscard, true);
+  assert.equal(useGameStore.getState().cpuSpeed, 4);
 });

@@ -6,6 +6,8 @@ function Summary({ option }: { option: Advice['pick'] }) {
   return (
     <span>
       {distance(option.shanten)} · {option.outs} 张有效进张 · 留 {option.bonus} 番宝牌 · {option.safety}
+      <span className="route-notes">{option.routes.join('；')}</span>
+      {option.ron && <span className="route-notes">默听荣和 · {option.ron}</span>}
     </span>
   );
 }
@@ -52,9 +54,15 @@ export default function DiscardHint({ advice }: { advice: Advice }) {
           </dd>
           <dt>手牌价值</dt>
           <dd>
-            保留 {pick.bonus} 番宝牌（含赤宝牌） ·{' '}
-            {pick.route ? `粗估打点 ${pick.points.toLocaleString()} 点` : '尚未确定役种'}
+            保留 {pick.bonus} 番宝牌（含赤宝牌）
+            <span className="route-notes">{pick.routes.join('；')}</span>
           </dd>
+          {pick.ron && (
+            <>
+              <dt>默听荣和</dt>
+              <dd>{pick.ron}</dd>
+            </>
+          )}
         </dl>
         <h3>有效进张</h3>
         <div className="outs-grid">
@@ -69,7 +77,7 @@ export default function DiscardHint({ advice }: { advice: Advice }) {
           {!pick.outs && '未发现仍有余张的有效牌。'}
         </div>
         <p className="hint-note">
-          已见包含手牌、牌河、副露和宝牌指示牌。余张可能在他家手中或王牌里。宝牌本身不能作为役。打点为路线估算，非结算值。
+          已见包含手牌、牌河、副露和宝牌指示牌。余张可能在他家手中或王牌里。宝牌本身不能作为役。荣和按普通来牌估算，不含立直、本场、供托和偶发役。
         </p>
         {alternative && (
           <div className="alternative">

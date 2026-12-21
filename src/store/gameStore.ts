@@ -11,9 +11,25 @@ import {
 import { decideCPUTurn, decideCPUClaim } from '../ai/cpuPlayer';
 import type { ClaimResult } from '../core/gameEngine';
 
+export type CpuSpeed = 1 | 2 | 4;
+
+function preference(key: string, value?: string) {
+  if (typeof window === 'undefined') return;
+  try {
+    if (value === undefined) return window.localStorage.getItem('riichi.' + key);
+    window.localStorage.setItem('riichi.' + key, value);
+  } catch {
+    // Storage is optional, including in private browsing.
+  }
+}
+
 interface GameStore {
   state: GameState;
-  cpuTimers: number[];
+  cpuSpeed: CpuSpeed;
+  doubleClickDiscard: boolean;
+  setCpuSpeed: (speed: CpuSpeed) => void;
+  setDoubleClickDiscard: (enabled: boolean) => void;
+  stopAutoPlay: () => void;
 
   // 游戏控制
   startGame: (difficulty: 'easy' | 'medium' | 'hard') => void;
@@ -45,37 +61,28 @@ export const useGameStore = create<GameStore>((set, get) => {
     scheduleNextAction(newState);
   }
 
+  let timer: number | undefined;
+
+  function stopAutoPlay() {
+    if (timer !== undefined) window.clearTimeout(timer);
+    timer = undefined;
+  }
+
   function scheduleNextAction(state: GameState) {
+    stopAutoPlay();
     const { phase, currentPlayerIndex, players } = state;
+    const cpuTurn = (phase === 'player_turn' || phase === 'meld_discard') &&
+      !players[currentPlayerIndex].isHuman;
+    // Human claims always wait for an explicit response, even at 4×.
+    const claims = phase === 'discard_wait' && !state.waitingForPlayers[0];
+    if (!claims && !cpuTurn) return;
 
-    if (phase === 'player_turn') {
-      const player = players[currentPlayerIndex];
-      if (!player.isHuman) {
-        const timer = window.setTimeout(() => {
-          doCPUTurn(currentPlayerIndex);
-        }, CPU_DELAY_MS);
-        set(s => ({ cpuTimers: [...s.cpuTimers, timer] }));
-      }
-    }
-
-    // A human response resolves every seat together. Never race it with a CPU timer.
-    if (phase === 'discard_wait' && !state.waitingForPlayers[0]) {
-      const timer = window.setTimeout(() => {
-        if (get().state !== state) return;
-        updateState(resolveAllClaims(state, collectAllClaims(state)));
-      }, CLAIM_WAIT_MS);
-      set(s => ({ cpuTimers: [...s.cpuTimers, timer] }));
-    }
-
-    if (phase === 'meld_discard') {
-      const player = players[currentPlayerIndex];
-      if (!player.isHuman) {
-        const timer = window.setTimeout(() => {
-          doCPUTurn(currentPlayerIndex);
-        }, CPU_DELAY_MS);
-        set(s => ({ cpuTimers: [...s.cpuTimers, timer] }));
-      }
-    }
+    timer = window.setTimeout(() => {
+      timer = undefined;
+      if (get().state !== state) return;
+      if (claims) updateState(resolveAllClaims(state, collectAllClaims(state)));
+      else doCPUTurn(currentPlayerIndex);
+    }, (claims ? CLAIM_WAIT_MS : CPU_DELAY_MS) / get().cpuSpeed);
   }
 
   function doCPUTurn(playerIndex: number) {
@@ -147,9 +154,21 @@ export const useGameStore = create<GameStore>((set, get) => {
 
   // ─── 公开方法 ─────────────────────────────────────────────
 
+  const speed = Number(preference('cpuSpeed'));
   return {
     state: createInitialState(),
-    cpuTimers: [],
+    cpuSpeed: speed === 2 || speed === 4 ? speed : 1,
+    doubleClickDiscard: preference('doubleClickDiscard') === 'true',
+    stopAutoPlay,
+    setCpuSpeed(cpuSpeed) {
+      preference('cpuSpeed', String(cpuSpeed));
+      set({ cpuSpeed });
+      scheduleNextAction(get().state);
+    },
+    setDoubleClickDiscard(doubleClickDiscard) {
+      preference('doubleClickDiscard', String(doubleClickDiscard));
+      set({ doubleClickDiscard });
+    },
 
     startGame(difficulty: 'easy' | 'medium' | 'hard') {
       const initial = createInitialState();
@@ -162,21 +181,17 @@ export const useGameStore = create<GameStore>((set, get) => {
       initial.players[3].difficulty = difficulty;
       initial.players[3].name = `CPU-丙（${diffLabel}）`;
       const gameState = startNewRound(initial, 0);
-      set({ state: gameState, cpuTimers: [] });
-      scheduleNextAction(gameState);
+      updateState(gameState);
     },
 
     restartGame() {
-      const { cpuTimers, state, startGame } = get();
-      cpuTimers.forEach(t => clearTimeout(t));
+      const { state, startGame } = get();
       startGame(state.players[1].difficulty ?? 'medium');
     },
 
     nextRound() {
       const { state } = get();
-      const newState = proceedToNextRound(state);
-      set({ state: newState });
-      scheduleNextAction(newState);
+      updateState(proceedToNextRound(state));
     },
 
     playerDiscard(tileId: string) {

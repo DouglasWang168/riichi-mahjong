@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useGameStore } from './store/gameStore';
+import { useGameStore, type CpuSpeed } from './store/gameStore';
 import GameBoard from './components/GameBoard';
 import './index.css';
 
@@ -15,7 +15,7 @@ const DIFF_OPTIONS: { value: Difficulty; label: string; desc: string }[] = [
 const App: React.FC = () => {
   const [screen, setScreen] = useState<Screen>('menu');
   const [difficulty, setDifficulty] = useState<Difficulty>('medium');
-  const { startGame } = useGameStore();
+  const { startGame, stopAutoPlay, cpuSpeed, setCpuSpeed, doubleClickDiscard, setDoubleClickDiscard } = useGameStore();
 
   const handleStart = () => {
     startGame(difficulty);
@@ -27,7 +27,21 @@ const App: React.FC = () => {
       <div className="app">
         <header className="app-header">
           <h1 className="app-title">日本麻将</h1>
-          <button className="btn btn-menu" onClick={() => setScreen('menu')}>返回菜单</button>
+          <div className="play-options">
+            <label>CPU 速度
+              <select value={cpuSpeed} onChange={e => setCpuSpeed(Number(e.target.value) as CpuSpeed)}>
+                <option value={1}>1×</option>
+                <option value={2}>2×</option>
+                <option value={4}>4×</option>
+              </select>
+            </label>
+            <label>
+              <input type="checkbox" checked={doubleClickDiscard}
+                onChange={e => setDoubleClickDiscard(e.target.checked)} />
+              双击出牌
+            </label>
+          </div>
+          <button className="btn btn-menu" onClick={() => { stopAutoPlay(); setScreen('menu'); }}>返回菜单</button>
         </header>
         <main className="app-main">
           <GameBoard />
