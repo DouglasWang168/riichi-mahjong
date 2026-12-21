@@ -12,111 +12,7 @@ function buildCounts(codes: TileCode[]): number[] {
   return counts;
 }
 
-/** 普通手型向听数（DFS递归） */
-function shantenNormal(counts: number[], maxMentsu: number): number {
-  let best = maxMentsu * 2;
-
-  function dfs(pos: number, mentsu: number, taatsu: number, jantai: boolean): void {
-    // Later triplets/sequences can displace a previously selected incomplete group.
-    const usable = Math.min(taatsu, maxMentsu - mentsu);
-    const s = maxMentsu * 2 - 2 * mentsu - usable - (jantai ? 1 : 0);
-    if (s < best) best = s;
-    if (s < 0) return;
-
-    // 找下一个非零位置
-    let i = pos;
-    while (i < 34 && counts[i] === 0) i++;
-    if (i >= 34) return;
-
-    // 尝试雀头（对子）
-    if (!jantai && counts[i] >= 2) {
-      counts[i] -= 2;
-      dfs(i, mentsu, taatsu, true);
-      counts[i] += 2;
-    }
-
-    // 尝试刻子
-    if (counts[i] >= 3) {
-      counts[i] -= 3;
-      dfs(i, mentsu + 1, taatsu, jantai);
-      counts[i] += 3;
-    }
-
-    // 尝试顺子（数牌）
-    if (i < 27) {
-      const suit = Math.floor(i / 9), num = i % 9;
-      if (num <= 6) {
-        const a = i + 1, b = i + 2;
-        if (Math.floor(a / 9) === suit && Math.floor(b / 9) === suit
-          && counts[a] > 0 && counts[b] > 0) {
-          counts[i]--; counts[a]--; counts[b]--;
-          dfs(i, mentsu + 1, taatsu, jantai);
-          counts[i]++; counts[a]++; counts[b]++;
-        }
-      }
-    }
-
-    // 尝试对子搭子（刻子的搭子）
-    if (mentsu + taatsu < maxMentsu && counts[i] >= 2) {
-      counts[i] -= 2;
-      dfs(i + 1, mentsu, taatsu + 1, jantai);
-      counts[i] += 2;
-    }
-
-    // 尝试顺子搭子
-    if (mentsu + taatsu < maxMentsu && i < 27 && counts[i] >= 1) {
-      const suit = Math.floor(i / 9), num = i % 9;
-      // 两面/边张
-      if (num <= 7) {
-        const a = i + 1;
-        if (Math.floor(a / 9) === suit && counts[a] > 0) {
-          counts[i]--; counts[a]--;
-          dfs(i, mentsu, taatsu + 1, jantai);
-          counts[i]++; counts[a]++;
-        }
-      }
-      // 坎张
-      if (num <= 6) {
-        const b = i + 2;
-        if (Math.floor(b / 9) === suit && counts[b] > 0) {
-          counts[i]--; counts[b]--;
-          dfs(i, mentsu, taatsu + 1, jantai);
-          counts[i]++; counts[b]++;
-        }
-      }
-    }
-
-    // 跳过当前位置（废牌）
-    const saved = counts[i];
-    counts[i] = 0;
-    dfs(i + 1, mentsu, taatsu, jantai);
-    counts[i] = saved;
-  }
-
-  dfs(0, 0, 0, false);
-  return best;
-}
-
-/** 七对子向听数 */
-function shantenChiitoitsu(counts: number[]): number {
-  const pairs = counts.filter(n => n >= 2).length;
-  const distinct = counts.filter(n => n > 0).length;
-  return 6 - pairs + Math.max(0, 7 - distinct);
-}
-
-/** 国士无双向听数 */
-function shantenKokushi(counts: number[]): number {
-  const kokushiIdx = KOKUSHI_TILES.map(codeToIdx);
-  let uniqueCount = 0;
-  let hasPair = false;
-  for (const idx of kokushiIdx) {
-    if (counts[idx] > 0) {
-      uniqueCount++;
-      if (counts[idx] >= 2) hasPair = true;
-    }
-  }
-  return 13 - uniqueCount - (hasPair ? 1 : 0);
-}
+import { Shape } from './shape';
 
 /**
  * 计算向听数
@@ -125,20 +21,12 @@ function shantenKokushi(counts: number[]): number {
  */
 export function calculateShanten(handCodes: TileCode[], groups: number | Meld[] = 0): number {
   const meldCount = typeof groups === 'number' ? groups : groups.length;
-  const counts = buildCounts(handCodes);
-  const maxMentsu = 4 - meldCount;
-
-  let best = shantenNormal(counts, maxMentsu);
-
-  // 只有无副露才检查七对子和国士
-  if (meldCount === 0) {
-    best = Math.min(best, shantenChiitoitsu(counts));
-    best = Math.min(best, shantenKokushi(counts));
-  }
+  const shape = new Shape(handCodes, meldCount);
+  const best = shape.value();
 
   // 自己的面子也占用牌张。别家的明牌不影响形式听牌。
   if (best === 0 && handCodes.length === 13 - meldCount * 3 &&
-      (counts.includes(4) || (typeof groups !== 'number' && groups.length)) &&
+      (shape.counts.includes(4) || (typeof groups !== 'number' && groups.length)) &&
       !findWaits(handCodes, groups).length) return 1;
   return best;
 }

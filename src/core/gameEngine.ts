@@ -14,6 +14,17 @@ import {
 import { getYakuOptions } from './yakuDetector';
 import { computeWinResult } from './scorer';
 
+// Tiles and existing meld records are immutable. Copy only mutable containers.
+function copyState(state: GameState): GameState {
+  return {
+    ...state, log: state.log.slice(), wall: state.wall.slice(), deadWall: state.deadWall.slice(),
+    doraIndicators: state.doraIndicators.slice(),
+    players: state.players.map(p => ({
+      ...p, hand: p.hand.slice(), discards: p.discards.slice(), melds: p.melds.slice(),
+    })),
+  };
+}
+
 export const WINDS: Wind[] = ['east', 'south', 'west', 'north'];
 
 // ─── 初始化 ──────────────────────────────────────────────────
@@ -59,7 +70,7 @@ export function createInitialState(): GameState {
 // ─── 开局 ────────────────────────────────────────────────────
 
 export function startNewGame(state: GameState): GameState {
-  const ns = structuredClone(state);
+  const ns = copyState(state);
 
   // 重置玩家名称（根据难度）
   ns.players[1].name = `CPU-甲（${['', '初级', '中级', '高级'][1]}）`;
@@ -72,8 +83,8 @@ export function startNewGame(state: GameState): GameState {
   return startNewRound(ns, 0); // 东家从玩家0开始
 }
 
-export function startNewRound(state: GameState, dealerIndex: number): GameState {
-  const ns = structuredClone(state);
+export function startNewRound(state: GameState, dealerIndex: number, random = Math.random): GameState {
+  const ns = copyState(state);
 
   // 分配风向
   for (let i = 0; i < 4; i++) {
@@ -96,7 +107,7 @@ export function startNewRound(state: GameState, dealerIndex: number): GameState 
   }
 
   // 洗牌发牌
-  const wall = shuffleWall(createFullWall());
+  const wall = shuffleWall(createFullWall(), random);
   const dealResult = dealTiles(wall);
 
   for (let i = 0; i < 4; i++) {
@@ -302,7 +313,7 @@ export function applyDiscard(state: GameState, playerIndex: number, tileId: stri
 }
 
 function discard(state: GameState, playerIndex: number, tileId: string, declaringRiichi = false): GameState {
-  const ns = structuredClone(state);
+  const ns = copyState(state);
   const player = ns.players[playerIndex];
 
   let tile: Tile | undefined;
@@ -416,7 +427,7 @@ function discard(state: GameState, playerIndex: number, tileId: string, declarin
 // ─── 下家摸牌 ────────────────────────────────────────────────
 
 export function advanceToNextPlayer(state: GameState, fromPlayerIndex: number): GameState {
-  const ns = structuredClone(state);
+  const ns = copyState(state);
 
   // 检查牌山是否耗尽
   if (ns.wall.length === 0) {
@@ -461,7 +472,7 @@ export function advanceToNextPlayer(state: GameState, fromPlayerIndex: number): 
 
 export function applyRiichi(state: GameState, playerIndex: number, discardTileId: string): GameState {
   if (!getRiichiDiscards(state, playerIndex).some(t => t.id === discardTileId)) return state;
-  const ns = structuredClone(state);
+  const ns = copyState(state);
   const player = ns.players[playerIndex];
 
   // 扣立直棒
@@ -489,7 +500,7 @@ function interruptFirstTurn(state: GameState, caller: PlayerState) {
 }
 
 export function applyPon(state: GameState, playerIndex: number, fromPlayerIndex: number): GameState {
-  const ns = structuredClone(state);
+  const ns = copyState(state);
   const player = ns.players[playerIndex];
   const tile = ns.lastDiscard!;
 
@@ -529,7 +540,7 @@ export function applyPon(state: GameState, playerIndex: number, fromPlayerIndex:
 // ─── 吃牌 ────────────────────────────────────────────────────
 
 export function applyChi(state: GameState, playerIndex: number, combo: TileCode[]): GameState {
-  const ns = structuredClone(state);
+  const ns = copyState(state);
   const player = ns.players[playerIndex];
   const tile = ns.lastDiscard!;
 
@@ -595,7 +606,7 @@ function finishKan(ns: GameState, playerIndex: number): GameState {
 
 export function applyAnkan(state: GameState, playerIndex: number, tileCode: TileCode): GameState {
   if (!canAnkan(state, playerIndex, tileCode)) return state;
-  const ns = structuredClone(state);
+  const ns = copyState(state);
   const player = ns.players[playerIndex];
 
   // 从手牌（+摸牌）中移除4张
@@ -613,7 +624,7 @@ export function applyAnkan(state: GameState, playerIndex: number, tileCode: Tile
 
 export function applyMinkan(state: GameState, playerIndex: number, fromPlayerIndex: number): GameState {
   if (!state.wall.length || state.kanDrawsLeft <= 0 || state.players[playerIndex].isRiichi) return state;
-  const ns = structuredClone(state);
+  const ns = copyState(state);
   const player = ns.players[playerIndex];
   const tile = ns.lastDiscard!;
 
@@ -636,7 +647,7 @@ export function applyMinkan(state: GameState, playerIndex: number, fromPlayerInd
 export function applyKakan(state: GameState, playerIndex: number, tileCode: TileCode): GameState {
   if (state.players[playerIndex].isRiichi || state.phase !== 'player_turn' ||
       state.currentPlayerIndex !== playerIndex || !state.wall.length || state.kanDrawsLeft <= 0) return state;
-  const ns = structuredClone(state);
+  const ns = copyState(state);
   const player = ns.players[playerIndex];
 
   // 找到已有的碰
@@ -696,7 +707,7 @@ export function applyWin(
   winType: WinType,
   loserIndex?: number
 ): GameState {
-  const ns = structuredClone(state);
+  const ns = copyState(state);
   const winner = ns.players[winnerIndex];
   const hand13 = winner.hand.map(t => t.code);
   const winTile = winType === 'tsumo' ? ns.drawnTile : ns.lastDiscard;
@@ -762,7 +773,7 @@ export function applyWin(
 // ─── 流局 ────────────────────────────────────────────────────
 
 function handleRyuukyoku(state: GameState): GameState {
-  const ns = structuredClone(state);
+  const ns = copyState(state);
 
   // 检查流局满贯（只打幺九字牌且全部都到了别人河里）
   // 简化：检查是否有人听牌
@@ -811,8 +822,8 @@ function handleRyuukyoku(state: GameState): GameState {
 
 // ─── 下一局 ──────────────────────────────────────────────────
 
-export function proceedToNextRound(state: GameState): GameState {
-  const ns = structuredClone(state);
+export function proceedToNextRound(state: GameState, random = Math.random): GameState {
+  const ns = copyState(state);
 
   const currentDealerIndex = ns.players.findIndex(p => p.wind === 'east');
   const dealerWon = ns.winResult?.winner === currentDealerIndex;
@@ -849,7 +860,7 @@ export function proceedToNextRound(state: GameState): GameState {
   ns.roundNumber = nextRound;
   ns.roundWind = nextRoundWind;
 
-  return startNewRound(ns, nextDealerIndex);
+  return startNewRound(ns, nextDealerIndex, random);
 }
 
 // ─── 获取其他玩家的操作结果（用于处理碰/吃的优先级） ─────────
@@ -864,7 +875,7 @@ export interface ClaimResult {
  * 处理所有等待响应完毕后的结果
  */
 export function resolveAllClaims(state: GameState, claims: ClaimResult[]): GameState {
-  const ns = structuredClone(state);
+  const ns = copyState(state);
 
   // 优先级：荣和 > 碰/杠 > 吃
   // 两家荣和采用头跳，三家荣和流局。

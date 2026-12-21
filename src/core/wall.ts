@@ -43,10 +43,10 @@ export function createFullWall(): Tile[] {
 }
 
 // 洗牌（Fisher-Yates）
-export function shuffleWall(wall: Tile[]): Tile[] {
+export function shuffleWall(wall: Tile[], random = Math.random): Tile[] {
   const arr = [...wall];
   for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(random() * (i + 1));
     [arr[i], arr[j]] = [arr[j], arr[i]];
   }
   return arr;
